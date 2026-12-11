@@ -28,12 +28,12 @@ public record ScenarioCardSummaryResponse(
 ) {
 
 	/** 엔티티에서 프론트 공개 필드만 골라 만든다. */
-	public static ScenarioCardSummaryResponse from(ScenarioCard card) {
+	public static ScenarioCardSummaryResponse from(ScenarioCard card, int hardTurnLimit) {
 		return new ScenarioCardSummaryResponse(
 				card.getId(),
 				card.getName(),
 				card.getSituation(),
 				card.getComplainantRoleName(),
-				card.getHardTurnLimit());
+				hardTurnLimit);
 	}
 }

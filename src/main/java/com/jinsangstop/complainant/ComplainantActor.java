@@ -1,6 +1,7 @@
 package com.jinsangstop.complainant;
 
 import com.jinsangstop.card.domain.ScenarioCard;
+import com.jinsangstop.card.domain.SceneFlow;
 import com.jinsangstop.complainant.ComplainantPromptAssembler.PastTurn;
 import com.jinsangstop.complainant.safety.OutputChecker;
 import com.jinsangstop.inference.InferenceClient;
@@ -50,20 +51,21 @@ public class ComplainantActor {
 		this.maxTokens = maxTokens;
 	}
 
-	/** 검사를 통과한 민원인 응답 */
-	public record ComplainantReply(String line, boolean calmed, int attempts) {
+	/** 검사를 통과한 민원인 응답 — 장면 판정, 사용자에게 보여 줄 판정 근거, 대사 */
+	public record ComplainantReply(SceneJudgement judgement, String judgementReason, String line, int attempts) {
 	}
 
 	/**
 	 * 민원인 대사를 만든다.
 	 *
-	 * @param sessionSeed 세션마다 기록한 시드. 재시도는 시드를 바꿔 다른 대사를 얻는다
+	 * @param currentScene 이번 턴의 장면 순서(1부터)
+	 * @param sessionSeed  세션마다 기록한 시드. 재시도는 시드를 바꿔 다른 대사를 얻는다
 	 * @throws OutputRejectedException 재시도까지 출력 검사를 통과하지 못함 → 세션을 시스템 오류로 끝낸다
 	 * @throws com.jinsangstop.inference.InferenceServiceException 추론 서비스 장애
 	 */
-	public ComplainantReply reply(ScenarioCard card, Intensity intensity, List<PastTurn> history,
-			String userUtterance, long sessionSeed, int turnNumber) {
-		List<Message> messages = promptAssembler.assemble(card, intensity, history, userUtterance);
+	public ComplainantReply reply(ScenarioCard card, Intensity intensity, SceneFlow flow, List<PastTurn> history,
+			int currentScene, String userUtterance, long sessionSeed, int turnNumber) {
+		List<Message> messages = promptAssembler.assemble(card, intensity, flow, history, currentScene, userUtterance);
 		String lastReason = null;
 		for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
 			// 같은 세션·턴·시도는 같은 시드 → 세션 시드만 있으면 재현할 수 있다
@@ -74,11 +76,13 @@ public class ComplainantActor {
 			if (parsed == null) {
 				lastReason = "응답 형식 오류";
 			} else {
+				// 판정 근거도 화면에 보이는 모델 출력이므로 같은 검사를 거친다
 				OutputChecker.Result result = outputChecker.check(parsed.line());
-				if (result.passed()) {
-					return new ComplainantReply(parsed.line(), parsed.calmed(), attempt);
+				OutputChecker.Result reasonResult = outputChecker.check(parsed.judgementReason());
+				if (result.passed() && reasonResult.passed()) {
+					return new ComplainantReply(parsed.judgement(), parsed.judgementReason(), parsed.line(), attempt);
 				}
-				lastReason = result.reason();
+				lastReason = result.passed() ? "판정 근거: " + reasonResult.reason() : result.reason();
 			}
 			// 걸린 대사 원문은 로그에 남기지 않는다 — 금칙 표현을 로그로 퍼뜨리지 않기 위함
 			log.warn("출력 검사 실패: turn={}, attempt={}, reason={}", turnNumber, attempt, lastReason);
@@ -86,26 +90,34 @@ public class ComplainantActor {
 		throw new OutputRejectedException(lastReason);
 	}
 
-	/** 캐시 예열 — 시스템 프롬프트를 슬롯 0에 미리 올려 첫 턴 지연을 줄인다. 실패해도 무시한다 */
-	public void warmup(ScenarioCard card, Intensity intensity, long sessionSeed) {
+	/**
+	 * 캐시 예열 — 첫 턴 프롬프트의 앞부분(시스템 프롬프트 + 직원 발화 표지 직전)을 슬롯 0에 미리 올려 첫 턴 지연을 줄인다.
+	 * 실패해도 무시한다.
+	 */
+	public void warmup(ScenarioCard card, Intensity intensity, SceneFlow flow) {
 		try {
-			inferenceClient.complete(new ChatRequest(promptAssembler.warmup(card, intensity), ACTING_SLOT,
-					temperature, sessionSeed, 1, null, null));
+			inferenceClient.warmup(promptAssembler.warmup(card, intensity, flow), ACTING_SLOT);
 		} catch (RuntimeException e) {
 			log.warn("연기 프롬프트 캐시 예열 실패(무시): {}", e.getMessage());
 		}
 	}
 
-	private record ParsedReply(String line, boolean calmed) {
+	private record ParsedReply(SceneJudgement judgement, String judgementReason, String line) {
 	}
 
-	/** 스키마 모양의 JSON에서 대사·진정 여부를 꺼낸다. 형식이 깨졌으면 null */
+	/** 스키마 모양의 JSON에서 판정·근거·대사를 꺼낸다. 형식이 깨졌으면 null */
 	private ParsedReply parse(String content) {
 		try {
 			JsonNode node = jsonMapper.readTree(content);
+			JsonNode judgementNode = node.get(ComplainantPromptAssembler.JUDGEMENT_KEY);
+			JsonNode reasonNode = node.get(ComplainantPromptAssembler.JUDGEMENT_REASON_KEY);
 			JsonNode line = node.get(ComplainantPromptAssembler.LINE_KEY);
-			JsonNode calmed = node.get(ComplainantPromptAssembler.CALMED_KEY);
-			if (line == null || !line.isString() || calmed == null || !calmed.isBoolean()) {
+			if (judgementNode == null || !judgementNode.isString() || reasonNode == null || !reasonNode.isString()
+					|| line == null || !line.isString()) {
+				return null;
+			}
+			SceneJudgement judgement = SceneJudgement.fromLabel(judgementNode.asString().strip()).orElse(null);
+			if (judgement == null) {
 				return null;
 			}
 			String text = line.asString().strip();
@@ -116,7 +128,14 @@ public class ComplainantActor {
 			if (text.replaceAll("\\s+", "").startsWith(ComplainantPromptAssembler.EMPLOYEE_LABEL)) {
 				return null;
 			}
-			return new ParsedReply(text, calmed.asBoolean());
+			String reason = reasonNode.asString().strip();
+			if (reason.length() > ComplainantPromptAssembler.MAX_JUDGEMENT_REASON_CHARS) {
+				reason = reason.substring(0, ComplainantPromptAssembler.MAX_JUDGEMENT_REASON_CHARS);
+			}
+			if (reason.isEmpty()) {
+				return null;
+			}
+			return new ParsedReply(judgement, reason, text);
 		} catch (JacksonException e) {
 			return null;
 		}

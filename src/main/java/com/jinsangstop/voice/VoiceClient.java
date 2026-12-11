@@ -24,7 +24,8 @@ public interface VoiceClient {
 	/**
 	 * 출력 검사를 통과한 민원인 대사를 한국어 음성(WAV)으로 합성한다. 합성 음성은 저장하지 않는다(ADR-0006).
 	 *
+	 * @param style 캐릭터 목소리와 감정에 맞춘 빠르기·음높이·음량
 	 * @throws VoiceServiceException 합성 실패(UNAVAILABLE)
 	 */
-	byte[] synthesize(String text);
+	byte[] synthesize(String text, VoiceStyle style);
 }

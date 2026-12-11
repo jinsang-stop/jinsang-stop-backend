@@ -62,6 +62,26 @@ public class ScenarioCard {
 	@Column(name = "hard_turn_limit", nullable = false)
 	private int hardTurnLimit;
 
+	/** 첫 마디 — 세션을 시작하면 민원인이 먼저 건네는 말. 없으면 사용자가 먼저 말한다 */
+	@Column(name = "opening_line", columnDefinition = "TEXT")
+	private String openingLine;
+
+	/** 민원인 목소리의 기본 음높이(반음) — 합성 화자가 하나뿐이라 음높이로 캐릭터를 나눈다 */
+	@Column(name = "voice_pitch", nullable = false)
+	private double voicePitch;
+
+	/** 민원인 목소리의 음색(포먼트 비율) — 낮을수록 굵고 체구 큰 목소리. 없으면 음높이를 따라간다 */
+	@Column(name = "voice_formant")
+	private Double voiceFormant;
+
+	/** 민원인 기본 말 빠르기 */
+	@Column(name = "voice_speed", nullable = false)
+	private double voiceSpeed = 1.0;
+
+	/** 민원인 기본 억양 폭(0~1) */
+	@Column(name = "voice_intonation", nullable = false)
+	private double voiceIntonation = 0.5;
+
 	/** 등록 시각 */
 	@Column(name = "created_at", nullable = false, insertable = false, updatable = false)
 	private LocalDateTime createdAt;
@@ -108,6 +128,19 @@ public class ScenarioCard {
 
 	public int getHardTurnLimit() {
 		return hardTurnLimit;
+	}
+
+	public String getOpeningLine() {
+		return openingLine;
+	}
+
+	public double getVoicePitch() {
+		return voicePitch;
+	}
+
+	/** 카드에 정해 둔 캐릭터 목소리 */
+	public com.jinsangstop.voice.CharacterVoice voice() {
+		return new com.jinsangstop.voice.CharacterVoice(voicePitch, voiceFormant, voiceSpeed, voiceIntonation);
 	}
 
 	public LocalDateTime getCreatedAt() {

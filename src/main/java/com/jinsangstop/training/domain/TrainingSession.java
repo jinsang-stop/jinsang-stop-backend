@@ -73,6 +73,10 @@ public class TrainingSession {
 	@Column(name = "acting_seed")
 	private Long actingSeed;
 
+	/** 지금 진행 중인 장면(1부터) */
+	@Column(name = "current_scene", nullable = false)
+	private int currentScene = 1;
+
 	/** JPA 전용 기본 생성자 */
 	protected TrainingSession() {
 	}
@@ -128,6 +132,13 @@ public class TrainingSession {
 			return true;
 		}
 		return false;
+	}
+
+	/** 지금 장면의 통과 조건을 넘어 다음 장면으로 간다. 마지막 장면이면 그대로 둔다(진정 종료는 judgeEnd가 한다). */
+	public void advanceScene(int sceneCount) {
+		if (currentScene < sceneCount) {
+			this.currentScene += 1;
+		}
 	}
 
 	/** 사용자가 중단한다. */
@@ -194,5 +205,9 @@ public class TrainingSession {
 
 	public Long getActingSeed() {
 		return actingSeed;
+	}
+
+	public int getCurrentScene() {
+		return currentScene;
 	}
 }

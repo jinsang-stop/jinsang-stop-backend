@@ -56,7 +56,8 @@ public class GrowthRecordController {
 					- 주지표는 `turnsToCalm`(작을수록 성장), 세 축 평균은 보조 지표다. 합산 점수는 없다.
 					- 강도마다 따로 부른다 — 강도가 다른 점을 한 선으로 잇지 않는다.
 					- 편입 조건: 진정 종료 AND 모든 턴 채점됨 AND 경계 설정 평균 ≥ 하한선. 미편입 사유는 리포트에서 본다.
-					- `boundaryThresholdConfigured`가 false면 하한선이 아직 정해지지 않아 모든 세션이 편입 보류다(점이 없다).""",
+					- 진정시키지 못하고 턴 상한에 닿은 훈련도 `calmed: false` 점으로 남는다. 중단·오류로 끝난 훈련은 빠진다.
+					- `boundaryThresholdConfigured`가 true면 경계 설정 평균이 하한선 아래인 세션은 점이 되지 않는다.""",
 			security = @SecurityRequirement(name = OpenApiConfig.SESSION_COOKIE_SCHEME))
 	@ApiResponses({
 			@ApiResponse(responseCode = "200", description = "조회 성공(점이 없으면 빈 배열)",

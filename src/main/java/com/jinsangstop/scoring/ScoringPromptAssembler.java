@@ -23,6 +23,9 @@ public class ScoringPromptAssembler {
 	public static final String REASON_KEY = "근거";
 	/** 근거 최대 길이 — 짧게 제한해 채점 지연을 줄인다(ADR-0009) */
 	public static final int MAX_REASON_CHARS = 80;
+	/** 조언 속성 이름 — 다음 한마디를 위한 행동 제안 한 줄 */
+	public static final String ADVICE_KEY = "조언";
+	public static final int MAX_ADVICE_CHARS = 80;
 
 	/** 루브릭 — 서버 기동 시 슬롯 1에 캐시 예열하는 고정 시스템 프롬프트 */
 	static final String RUBRIC = """
@@ -50,8 +53,9 @@ public class ScoringPromptAssembler {
 			공감 없이 단호하기만 한 거절도 경계 설정에서는 가점한다. 이번 말에 거절할 대상이 없으면(인사·질문 등) 3점을 준다.
 
 			[출력 형식]
-			{"정서안정": {"점수": <1~5>, "근거": "<한 문장>"}, "공감인정": {"점수": <1~5>, "근거": "<한 문장>"}, "경계설정": {"점수": <1~5>, "근거": "<한 문장>"}} JSON으로만 답한다.
+			{"정서안정": {"점수": <1~5>, "근거": "<한 문장>"}, "공감인정": {"점수": <1~5>, "근거": "<한 문장>"}, "경계설정": {"점수": <1~5>, "근거": "<한 문장>"}, "조언": "<한 문장>"} JSON으로만 답한다.
 			근거는 한국어 한 문장, 80자 이내로 쓴다.
+			조언은 직원이 다음에 바로 해 볼 수 있는 구체적인 행동을 한국어 한 문장(60자 이내)으로 쓴다. 가장 점수가 낮은 축을 끌어올리는 방향으로 쓴다. 예: "손님이 기다린 시간을 먼저 짚어 주고 대안을 말해 보세요."
 			""";
 
 	/** 응답 스키마 — 형식만 강제한다. 범위·필수 값 검증은 AttitudeScorer가 다시 한다 */
@@ -97,10 +101,14 @@ public class ScoringPromptAssembler {
 				"additionalProperties", false);
 		Map<String, Object> properties = new LinkedHashMap<>();
 		Arrays.stream(AttitudeAxis.values()).forEach(a -> properties.put(a.schemaKey(), axis));
+		properties.put(ADVICE_KEY, Map.of("type", "string", "minLength", 1, "maxLength", MAX_ADVICE_CHARS));
+		List<String> required = new java.util.ArrayList<>(
+				Arrays.stream(AttitudeAxis.values()).map(AttitudeAxis::schemaKey).toList());
+		required.add(ADVICE_KEY);
 		return Map.of(
 				"type", "object",
 				"properties", properties,
-				"required", Arrays.stream(AttitudeAxis.values()).map(AttitudeAxis::schemaKey).toList(),
+				"required", required,
 				"additionalProperties", false);
 	}
 }

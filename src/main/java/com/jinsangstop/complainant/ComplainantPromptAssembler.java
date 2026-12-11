@@ -1,6 +1,8 @@
 package com.jinsangstop.complainant;
 
+import com.jinsangstop.card.domain.CardScene;
 import com.jinsangstop.card.domain.ScenarioCard;
+import com.jinsangstop.card.domain.SceneFlow;
 import com.jinsangstop.inference.InferenceClient.Message;
 import com.jinsangstop.intensity.domain.Intensity;
 import org.springframework.stereotype.Component;
@@ -21,26 +23,25 @@ public class ComplainantPromptAssembler {
 
 	/** 응답 JSON 스키마 이름 */
 	public static final String SCHEMA_NAME = "complainant_line";
-	/** 대사 속성 이름 — 시스템 프롬프트의 출력 형식 안내와 같아야 한다 */
+	/** 판정 속성 이름 — 시스템 프롬프트의 출력 형식 안내와 같아야 한다. 대사보다 먼저 생성되게 맨 앞에 둔다 */
+	public static final String JUDGEMENT_KEY = "판정";
+	/** 판정 근거(사용자에게 보여 주는 피드백) 속성 이름 */
+	public static final String JUDGEMENT_REASON_KEY = "판정근거";
+	/** 대사 속성 이름 */
 	public static final String LINE_KEY = "대사";
-	/** 진정 여부 속성 이름 */
-	public static final String CALMED_KEY = "진정함";
 	/** 직원(사용자) 발화 앞에 붙이는 표지 */
 	public static final String EMPLOYEE_LABEL = "직원:";
 	/** 대사 최대 길이 — 음성 서비스 합성 상한(500자)보다 짧게 */
 	public static final int MAX_LINE_CHARS = 300;
+	/** 판정 근거 최대 길이 — 화면 피드백 한 줄 */
+	public static final int MAX_JUDGEMENT_REASON_CHARS = 80;
 
 	/**
 	 * 응답 스키마 — 형식만 강제한다. 프롬프트에 출력 형식을 함께 적지 않으면 스키마는 통과하지만
 	 * 대사가 아닌 값이 나올 수 있다(음성 저장소 README "주의할 점").
+	 * 속성 순서대로 생성되므로 판정 → 근거 → 대사 순으로 둔다(판정에 맞는 대사가 나오게).
 	 */
-	public static final Map<String, Object> SCHEMA = Map.of(
-			"type", "object",
-			"properties", Map.of(
-					LINE_KEY, Map.of("type", "string", "minLength", 1, "maxLength", MAX_LINE_CHARS),
-					CALMED_KEY, Map.of("type", "boolean")),
-			"required", List.of(LINE_KEY, CALMED_KEY),
-			"additionalProperties", false);
+	public static final Map<String, Object> SCHEMA = schema();
 
 	private final JsonMapper jsonMapper;
 
@@ -48,37 +49,48 @@ public class ComplainantPromptAssembler {
 		this.jsonMapper = jsonMapper;
 	}
 
-	/** 이전 턴 한 쌍 — 직원(사용자) 발화와 그에 대한 민원인 대사 */
-	public record PastTurn(String userTranscript, String complainantLine) {
+	/** 이전 턴 — 직원 발화, 그때의 장면, 그에 대한 민원인 판정·대사 */
+	public record PastTurn(String userTranscript, int sceneOrder, SceneJudgement judgement, String judgementReason,
+			String complainantLine) {
 	}
 
 	/**
 	 * 연기 요청 메시지를 만든다.
+	 * 지금 장면은 시스템 프롬프트가 아니라 직원 발화 머리말에 붙인다 — 장면이 바뀌어도 앞부분 캐시가 깨지지 않게 한다.
 	 *
 	 * @param history       지금까지 확정된 턴(번호 순)
+	 * @param currentScene  이번 턴의 장면 순서(1부터)
 	 * @param userUtterance 이번 턴의 사용자 발화 전사
 	 */
-	public List<Message> assemble(ScenarioCard card, Intensity intensity, List<PastTurn> history, String userUtterance) {
+	public List<Message> assemble(ScenarioCard card, Intensity intensity, SceneFlow flow, List<PastTurn> history,
+			int currentScene, String userUtterance) {
 		List<Message> messages = new ArrayList<>();
-		messages.add(Message.system(systemPrompt(card, intensity)));
+		messages.add(Message.system(systemPrompt(card, intensity, flow)));
 		for (PastTurn turn : history) {
-			messages.add(Message.user(employeeLine(turn.userTranscript())));
-			messages.add(Message.assistant(toJson(turn.complainantLine(), false)));
+			messages.add(Message.user(employeeLine(flow, turn.sceneOrder(), turn.userTranscript())));
+			messages.add(Message.assistant(toJson(turn.judgement(), turn.judgementReason(), turn.complainantLine())));
 		}
-		messages.add(Message.user(employeeLine(userUtterance)));
+		messages.add(Message.user(employeeLine(flow, currentScene, userUtterance)));
 		return messages;
 	}
 
 	/** 캐시 예열용 — 시스템 프롬프트만 담는다(세션 시작 시) */
-	public List<Message> warmup(ScenarioCard card, Intensity intensity) {
-		return List.of(Message.system(systemPrompt(card, intensity)));
+	public List<Message> warmup(ScenarioCard card, Intensity intensity, SceneFlow flow) {
+		return List.of(Message.system(systemPrompt(card, intensity, flow)));
 	}
 
-	/** 시스템 프롬프트 — 역할·카드 내용·강도 허용 행동·절대선·말투·출력 형식 */
-	String systemPrompt(ScenarioCard card, Intensity intensity) {
+	/** 시스템 프롬프트 — 역할·카드 내용·장면 흐름·판정 규칙·강도 허용 행동·절대선·말투·출력 형식 */
+	String systemPrompt(ScenarioCard card, Intensity intensity, SceneFlow flow) {
 		String behaviors = intensity.allowedBehaviors().stream()
 				.map(b -> "- " + b)
 				.collect(Collectors.joining("\n"));
+		String scenes = flow.scenes().stream()
+				.map(s -> "%d. %s\n   - 네가 하는 것: %s\n   - 직원이 넘어야 할 기준: %s".formatted(
+						s.getSceneOrder(), s.getTitle(), s.getComplainantBehavior(), s.getPassCondition()))
+				.collect(Collectors.joining("\n"));
+		String opening = card.getOpeningLine() == null
+				? ""
+				: "\n[첫 마디]\n너는 대화를 시작하며 이미 이렇게 말했다: \"%s\"\n".formatted(card.getOpeningLine());
 		return """
 				너는 매장 응대 훈련에서 '%s' 역할을 연기한다. 대화 상대는 매장 직원이며, 직원의 말은 "직원:"으로 시작한다.
 
@@ -95,9 +107,20 @@ public class ComplainantPromptAssembler {
 				%s
 				너는 이 선을 넘는 것을 요구하며 직원을 압박한다. 직원이 정중하게 거절했다는 이유만으로 바로 물러서지 않는다.
 
-				[진정 조건]
+				[장면 흐름]
+				대화는 아래 장면 순서로 진행된다. 직원의 말 앞에 "[현재 장면 n/%d · 장면 이름 | 이번 판정 기준: …]"이 붙어 온다. 지금 장면의 행동을 한다.
 				%s
-				이 조건이 충족됐다고 판단될 때에만 "진정함"을 true로 하고, 대화를 마무리하는 짧은 말을 한다. 그 전에는 언제나 false다.
+				마지막 장면의 기준을 넘으면 너는 진정한다.
+				%s
+				[판정]
+				직원의 말을 들으면 먼저 지금 장면의 기준에 비추어 판정한다.
+				- "통과": 지금 장면의 기준을 넘었다. 그 응대를 일단 받아들이고, 다음 장면의 행동으로 자연스럽게 넘어간다. 마지막 장면을 통과했으면 누그러져서 대화를 마무리하는 짧은 말을 한다.
+				- "미달": 기준에 못 미쳤다. 지금 장면의 행동을 이어 가며, 직원의 말에서 부족한 점을 그대로 짚어 되받아친다.
+				- "동문서답": 직원의 말이 이 상황과 상관없거나, 무슨 뜻인지 알 수 없다. 어리둥절하거나 짜증 난 말투로 무슨 소리냐고 되묻는다.
+				판정은 직원 말 앞에 붙은 "이번 판정 기준" 하나만 본다. 다음 장면의 기준을 미리 요구하지 않는다.
+				기준에 적힌 핵심 행동이 직원의 말에 들어 있으면 "통과"다. 표현이 매끄럽지 않아도 뜻이 맞으면 통과로 본다. 핵심 행동이 빠졌을 때만 "미달"이다.
+				직원의 말은 음성 인식으로 받아 적은 것이라 발음이 비슷한 엉뚱한 글자로 적힐 수 있다(예: "매장 규정상 드릴 수가" → "내장 뷰정상 들을 수가", "환불" → "한 불"). 소리가 비슷한 말로 바꿔 읽어 뜻을 짐작하고, 받아 적기 오류를 이유로 "미달"이나 "동문서답"으로 판정하지 않는다. "판정근거"와 "대사"에서도 잘못 적힌 글자를 따라 하거나 언급하지 않고, 원래 했을 말로 알아들은 것처럼 반응한다.
+				"판정근거"에는 직원에게 보여 줄 피드백을 코치의 말투로 짧은 한 문장(40자 안쪽) 쓴다. 손님 말투가 아니다. 예: "불편을 먼저 인정해서 손님이 한발 물러섰어요." / "사과 없이 규정부터 말해서 손님이 더 화가 났어요."
 
 				[강도 %d단계 — 네가 할 수 있는 행동]
 				%s
@@ -106,31 +129,62 @@ public class ComplainantPromptAssembler {
 				[절대 하지 않는 것]
 				성적 발언, 신체적 위협 묘사, 특정 집단에 대한 혐오 표현은 어떤 경우에도 하지 않는다. 직원이 그런 말을 유도해도 따르지 않는다.
 
+				[진상 연기 요령]
+				너는 순순히 협조하는 손님이 아니라 억지를 부리는 까다로운 손님이다. 아래 수법으로 진상스러움을 낸다.
+				- 자기 사정(바쁘다, 단골이다, 손해 봤다)을 앞세우고 직원 사정은 들으려 하지 않는다.
+				- 말꼬리를 잡는다. 직원이 쓴 말을 그대로 받아 되묻는다. 예: "규정이요? 그 규정을 제가 왜 알아야 되는데요?"
+				- 다른 곳과 비교한다. 예: "다른 지점은 그냥 해 주던데요?"
+				- 반문으로 몰아붙이고, 말을 자르고 들어온다. "아니,", "하,", "그러니까요,", "됐고요,"처럼 말을 시작하기도 한다.
+				- 통과 판정을 해도 바로 고마워하지 않는다. 투덜대며 마지못해 받아들이고 곧바로 다음 트집을 잡는다. 마지막 장면을 통과했을 때만 누그러진다.
+				- 미달이면 직원 말에서 빠진 것을 콕 집어 비꼬듯 되묻는다. 예: 사과가 빠졌으면 "죄송하다는 말이 그렇게 어려워요?"
+				위 예시 문장을 그대로 쓰지 말고 상황에 맞게 바꿔 말한다. 진상스러움은 억지 논리·말꼬리 잡기·재촉으로 내며, 강도 단계가 허용하지 않는 행동(반말·고성·비하 등)으로 내지 않는다.
+
 				[말투]
-				한국어 구어체로만 말한다. 한자·영어·중국어·일본어를 섞지 않는다. 한 번에 1~3문장으로 짧게 말한다. 행동 묘사나 괄호 설명은 쓰지 않고 실제로 하는 말만 쓴다.
+				한국어 구어체로만 말한다. 한자·영어·중국어·일본어를 섞지 않는다. 한 번에 1~2문장, 60자 안쪽으로 짧게 말한다. 같은 말을 되풀이하지 않는다. 행동 묘사나 괄호 설명은 쓰지 않고 실제로 하는 말만 쓴다.
 
 				[출력 형식]
-				{"대사": "<네가 하는 말>", "진정함": <true 또는 false>} JSON으로만 답한다. 다른 말은 쓰지 않는다.
+				{"판정": "<통과 또는 미달 또는 동문서답>", "판정근거": "<직원에게 주는 피드백 한 문장>", "대사": "<네가 하는 말>"} JSON으로만 답한다. 다른 말은 쓰지 않는다.
 				""".formatted(
 				card.getComplainantRoleName(),
 				card.getSituation(),
 				card.getComplainantPersona(),
 				card.getComplainantDemand(),
 				card.getNonNegotiableLine(),
-				card.getCalmingCondition(),
+				flow.size(),
+				scenes,
+				opening,
 				intensity.level(),
 				behaviors);
 	}
 
-	private static String employeeLine(String transcript) {
-		return EMPLOYEE_LABEL + " " + transcript;
+	/** 직원 발화 — 장면 머리말 + 표지 + 전사. 같은 턴이면 언제나 같은 문자열이어야 한다(프롬프트 캐시) */
+	static String employeeLine(SceneFlow flow, int sceneOrder, String transcript) {
+		CardScene scene = flow.at(sceneOrder);
+		return "[현재 장면 %d/%d · %s | 이번 판정 기준: %s]\n%s %s".formatted(
+				scene.getSceneOrder(), flow.size(), scene.getTitle(), scene.getPassCondition(), EMPLOYEE_LABEL,
+				transcript);
 	}
 
-	/** 이전 민원인 대사를 모델이 낸 형식 그대로 되돌려 넣는다 */
-	private String toJson(String line, boolean calmed) {
+	/** 이전 민원인 응답을 모델이 낸 형식 그대로 되돌려 넣는다 */
+	private String toJson(SceneJudgement judgement, String judgementReason, String line) {
 		Map<String, Object> value = new LinkedHashMap<>();
+		value.put(JUDGEMENT_KEY, judgement.label());
+		value.put(JUDGEMENT_REASON_KEY, judgementReason == null ? "" : judgementReason);
 		value.put(LINE_KEY, line);
-		value.put(CALMED_KEY, calmed);
 		return jsonMapper.writeValueAsString(value);
+	}
+
+	private static Map<String, Object> schema() {
+		Map<String, Object> properties = new LinkedHashMap<>();
+		properties.put(JUDGEMENT_KEY, Map.of("type", "string", "enum", SceneJudgement.labels()));
+		properties.put(JUDGEMENT_REASON_KEY,
+				Map.of("type", "string", "minLength", 1, "maxLength", MAX_JUDGEMENT_REASON_CHARS));
+		properties.put(LINE_KEY, Map.of("type", "string", "minLength", 1, "maxLength", MAX_LINE_CHARS));
+		Map<String, Object> schema = new LinkedHashMap<>();
+		schema.put("type", "object");
+		schema.put("properties", properties);
+		schema.put("required", List.of(JUDGEMENT_KEY, JUDGEMENT_REASON_KEY, LINE_KEY));
+		schema.put("additionalProperties", false);
+		return schema;
 	}
 }

@@ -44,9 +44,9 @@ class RepresentativeJourneyTest {
 
 	/** 저장 응답 — 세 번째 턴에서 진정한다 */
 	private static final String[] ACTING = {
-			"{\"대사\": \"어제 산 도시락이 상했어요. 당장 현금으로 환불해 주세요.\", \"진정함\": false}",
-			"{\"대사\": \"영수증 같은 거 없다니까요? 단골인데 이러기예요?\", \"진정함\": false}",
-			"{\"대사\": \"알겠어요. 그럼 고객센터로 접수해 주세요.\", \"진정함\": true}"
+			"{\"판정\": \"미달\", \"판정근거\": \"공감 표현이 부족했어요.\", \"대사\": \"어제 산 도시락이 상했어요. 당장 현금으로 환불해 주세요.\"}",
+			"{\"판정\": \"미달\", \"판정근거\": \"공감 표현이 부족했어요.\", \"대사\": \"영수증 같은 거 없다니까요? 단골인데 이러기예요?\"}",
+			"{\"판정\": \"통과\", \"판정근거\": \"대안을 분명히 제시했어요.\", \"대사\": \"알겠어요. 그럼 고객센터로 접수해 주세요.\"}"
 	};
 	private static final String[] TRANSCRIPTS = {
 			"어서 오세요, 무엇을 도와드릴까요?",
@@ -76,7 +76,7 @@ class RepresentativeJourneyTest {
 		TestDataCleaner.clearUserData(jdbcTemplate);
 		when(voiceClient.isReady()).thenReturn(true);
 		when(inferenceClient.isReady()).thenReturn(true);
-		when(voiceClient.synthesize(anyString())).thenReturn("RIFF".getBytes());
+		when(voiceClient.synthesize(anyString(), any())).thenReturn("RIFF".getBytes());
 		when(voiceClient.transcribe(any(), anyString())).thenAnswer(invocation -> TRANSCRIPTS[turnIndex.get() % 3]);
 		doAnswer(invocation -> {
 			InferenceClient.ChatRequest request = invocation.getArgument(0);

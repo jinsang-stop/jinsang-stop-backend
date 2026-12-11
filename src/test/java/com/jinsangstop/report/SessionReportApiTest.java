@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 세션 리포트 API 테스트 — 종료 사유별 미편입 사유, 경계 하한선 미정 시 편입 보류, 숨은 필드 없음.
+ * 세션 리포트 API 테스트 — 종료 사유별 편입·미편입 사유, 경계 하한선 미정이면 하한선 미적용, 숨은 필드 없음.
  * 세션은 저장 세션 픽스처로 DB에 바로 만든다.
  */
 class SessionReportApiTest {
@@ -96,16 +96,15 @@ class SessionReportApiTest {
 		}
 
 		@Test
-		@DisplayName("하드 턴 상한 도달 — 진정 종료 아님, 소요 턴 수 없음")
+		@DisplayName("하드 턴 상한 도달 — 소요 턴 수는 없지만 실패 기록으로 편입")
 		void turnLimit() throws Exception {
 			long id = fixtures.session(userId, 1, 1, "TURN_LIMIT_REACHED", null, ENDED);
 			fixtures.scoredTurn(id, 1, 4, 4, 4);
 
 			report(id).andExpect(jsonPath("$.endReason").value("TURN_LIMIT_REACHED"))
 					.andExpect(jsonPath("$.turnsToCalm").doesNotExist())
-					.andExpect(jsonPath("$.growthRecord.included").value(false))
-					.andExpect(jsonPath("$.growthRecord.reasons[*].code", contains("NOT_CALMED")))
-					.andExpect(jsonPath("$.growthRecord.reasons[0].message").value("진정 종료로 끝나지 않은 훈련은 성장 기록에 들어가지 않아요."));
+					.andExpect(jsonPath("$.growthRecord.included").value(true))
+					.andExpect(jsonPath("$.growthRecord.reasons", empty()));
 		}
 
 		@Test
@@ -115,7 +114,8 @@ class SessionReportApiTest {
 			fixtures.scoredTurn(id, 1, 4, 4, 4);
 
 			report(id).andExpect(jsonPath("$.endReason").value("ABORTED"))
-					.andExpect(jsonPath("$.growthRecord.reasons[*].code", contains("NOT_CALMED")));
+					.andExpect(jsonPath("$.growthRecord.reasons[*].code", contains("NOT_COMPLETED")))
+					.andExpect(jsonPath("$.growthRecord.reasons[0].message").value("중단했거나 오류로 끝난 훈련은 성장 기록에 들어가지 않아요."));
 		}
 
 		@Test
@@ -125,21 +125,21 @@ class SessionReportApiTest {
 			fixtures.scoredTurn(id, 1, 4, 4, 4);
 
 			report(id).andExpect(jsonPath("$.endReason").value("SYSTEM_ERROR"))
-					.andExpect(jsonPath("$.growthRecord.reasons[*].code", contains("NOT_CALMED")));
+					.andExpect(jsonPath("$.growthRecord.reasons[*].code", contains("NOT_COMPLETED")));
 		}
 
 		@Test
-		@DisplayName("턴이 하나도 없는 세션(첫 턴에서 시스템 오류)에는 '채점되지 않은 턴' 사유가 붙지 않는다")
+		@DisplayName("턴이 하나도 없는 세션(첫 턴에서 시스템 오류)은 두 사유가 함께 붙는다")
 		void zeroTurnSession() throws Exception {
 			long id = fixtures.session(userId, 1, 1, "SYSTEM_ERROR", null, ENDED);
 
 			report(id).andExpect(jsonPath("$.turns", empty()))
 					.andExpect(jsonPath("$.growthRecord.included").value(false))
-					.andExpect(jsonPath("$.growthRecord.reasons[*].code", contains("NOT_CALMED")));
+					.andExpect(jsonPath("$.growthRecord.reasons[*].code", contains("NOT_COMPLETED", "NO_TURNS")));
 		}
 
 		@Test
-		@DisplayName("채점 실패 턴이 있으면 정보 없음으로 보이고 사유가 붙는다")
+		@DisplayName("채점 실패 턴은 정보 없음으로 보이고, 평균은 채점된 턴만으로 내며 편입은 막지 않는다")
 		void unscoredTurn() throws Exception {
 			long id = fixtures.session(userId, 1, 1, "CALMED", 2, ENDED);
 			fixtures.scoredTurn(id, 1, 4, 4, 4);
@@ -148,8 +148,7 @@ class SessionReportApiTest {
 			report(id).andExpect(jsonPath("$.turns[1].score.status").value("FAILED"))
 					.andExpect(jsonPath("$.turns[1].score.emotionalStability").doesNotExist())
 					.andExpect(jsonPath("$.axisAverages.boundarySetting").value(4.0))
-					.andExpect(jsonPath("$.growthRecord.included").value(false))
-					.andExpect(jsonPath("$.growthRecord.reasons[*].code", contains("UNSCORED_TURNS")));
+					.andExpect(jsonPath("$.growthRecord.included").value(true));
 		}
 
 		@Test
@@ -166,12 +165,12 @@ class SessionReportApiTest {
 		@Test
 		@DisplayName("사유는 여러 개가 함께 붙을 수 있다")
 		void multipleReasons() throws Exception {
-			long id = fixtures.session(userId, 1, 1, "TURN_LIMIT_REACHED", null, ENDED);
+			long id = fixtures.session(userId, 1, 1, "ABORTED", null, ENDED);
 			fixtures.scoredTurn(id, 1, 3, 3, 1);
 			fixtures.failedTurn(id, 2);
 
 			report(id).andExpect(jsonPath("$.growthRecord.reasons[*].code",
-					contains("NOT_CALMED", "UNSCORED_TURNS", "BOUNDARY_BELOW_THRESHOLD")));
+					contains("NOT_COMPLETED", "BOUNDARY_BELOW_THRESHOLD")));
 		}
 
 		@Test
@@ -209,18 +208,17 @@ class SessionReportApiTest {
 	class ThresholdUnset extends Base {
 
 		@Test
-		@DisplayName("경계 하한선이 정해지지 않으면 완벽한 진정 종료 세션도 편입 보류")
-		void allSessionsOnHold() throws Exception {
+		@DisplayName("경계 하한선이 정해지지 않으면 하한선을 적용하지 않는다 — 경계 점수가 낮아도 편입")
+		void thresholdNotApplied() throws Exception {
 			long calmed = fixtures.session(userId, 1, 1, "CALMED", 2, ENDED);
-			fixtures.scoredTurn(calmed, 1, 5, 5, 5);
-			fixtures.scoredTurn(calmed, 2, 5, 5, 5);
+			fixtures.scoredTurn(calmed, 1, 5, 5, 1);
+			fixtures.scoredTurn(calmed, 2, 5, 5, 1);
 			long aborted = fixtures.session(userId, 1, 1, "ABORTED", null, ENDED);
 			fixtures.scoredTurn(aborted, 1, 5, 5, 5);
 
-			report(calmed).andExpect(jsonPath("$.growthRecord.included").value(false))
-					.andExpect(jsonPath("$.growthRecord.reasons[*].code", contains("BOUNDARY_THRESHOLD_UNSET")))
-					.andExpect(jsonPath("$.growthRecord.reasons[0].message").value("경계 설정 기준이 아직 정해지지 않아 성장 기록 편입을 보류했어요."));
-			report(aborted).andExpect(jsonPath("$.growthRecord.reasons[*].code", contains("NOT_CALMED", "BOUNDARY_THRESHOLD_UNSET")));
+			report(calmed).andExpect(jsonPath("$.growthRecord.included").value(true))
+					.andExpect(jsonPath("$.growthRecord.reasons", empty()));
+			report(aborted).andExpect(jsonPath("$.growthRecord.reasons[*].code", contains("NOT_COMPLETED")));
 		}
 	}
 }

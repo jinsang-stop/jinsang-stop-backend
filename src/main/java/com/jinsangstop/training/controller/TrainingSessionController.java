@@ -185,7 +185,8 @@ public class TrainingSessionController {
 					  const audio = new Audio(`data:${res.complainantAudioContentType};base64,${res.complainantAudio}`);
 					  audio.play();
 					  ```
-					- 전사가 비었으면 `422 EMPTY_TRANSCRIPT` — **턴 번호를 소모하지 않으니** "다시 말해 주세요"를 띄우고 다시 녹음하면 된다.
+					- `kind`가 `UNHEARD`면 목소리가 들리지 않은 것이다 — **턴 번호를 소모하지 않고**, 민원인이 크게 말해 달라고 되묻는 대사(`complainantLine`·`complainantAudio`)만 온다. 재생한 뒤 다시 녹음하면 된다.
+					- `judgement`는 장면 판정이다 — `PASSED`(통과, `sceneAdvanced`면 다음 장면), `NOT_YET`(미달), `OFF_TOPIC`(동문서답). `judgementReason`은 사용자에게 보여 줄 피드백 한 줄이다.
 					- 오디오를 읽지 못하면 `422 AUDIO_UNREADABLE` — 역시 다시 녹음.
 					- 음성·추론 서비스 문제는 `503 TRAINING_ENVIRONMENT_NOT_READY` — 턴은 소모되지 않는다. 같은 녹음으로 다시 시도할 수 있다.
 					- `500 SESSION_ENDED_BY_SYSTEM_ERROR` — 민원인 대사가 안전 검사를 통과하지 못해 **세션이 끝났다.** 안내 화면을 띄우고 새 훈련으로 보낸다.

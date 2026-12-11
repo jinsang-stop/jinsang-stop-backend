@@ -60,6 +60,10 @@ MySQL 없이 H2로 돈다.
 | `VOICE_SERVICE_URL` | `음성 서비스` 주소 | `http://127.0.0.1:8000` |
 | `VOICE_CONNECT_TIMEOUT` / `VOICE_HEALTH_TIMEOUT` / `VOICE_TRANSCRIBE_TIMEOUT` | 연결 · 헬스 · 전사 시간 제한 | `2s` / `3s` / `60s` |
 | `TRAINING_IDLE_TIMEOUT` | 방치된 세션으로 보는 시간 | `10m` |
+| `TRAINING_MAX_SCENES` | 장면 수 상한. 앞 장면부터 남기고 마지막 장면은 늘 남긴다(시연용). 0이면 카드 그대로 | `0` |
+| `TRAINING_MAX_TURNS` | 하드 턴 상한을 이 값으로 줄인다(카드 값보다 작을 때만). 0이면 카드 그대로 | `0` |
+| `DEMO_SEED_ENABLED` | 켜면 시작할 때 시연 계정과 지난 2주치 연습 기록(성공·실패)을 넣는다. 계정이 있으면 건너뛴다 | `false` |
+| `DEMO_LOGIN_ID` · `DEMO_PASSWORD` | 시연 계정 | `demo` · `demo-pass-1234` |
 | `TRAINING_MAX_AUDIO_BYTES` | 발화 턴 오디오 최대 크기 | `26214400`(25MB) |
 | `INFERENCE_SERVICE_URL` | `추론 서비스` 주소 | `http://127.0.0.1:8081` |
 | `INFERENCE_CONNECT_TIMEOUT` / `INFERENCE_HEALTH_TIMEOUT` / `INFERENCE_COMPLETION_TIMEOUT` | 연결 · 헬스 · 생성 시간 제한 | `2s` / `3s` / `60s` |
@@ -67,10 +71,10 @@ MySQL 없이 H2로 돈다.
 | `ACTING_WARMUP_ENABLED` | 세션 시작 시 연기 프롬프트 캐시 예열 | `true` |
 | `ABSOLUTE_LINES_DOCUMENT` | 절대선 문서 위치 | `classpath:safety/absolute-lines.txt` |
 | `SCORING_SEED` / `SCORING_MAX_TOKENS` | 채점 고정 시드 · 최대 토큰 | `42` / `300` |
-| `SCORING_MODE` | 채점 호출 시점 `PARALLEL` / `SEQUENTIAL` | `PARALLEL` |
-| `SCORING_RESPONSE_WAIT` | 턴 응답에 점수를 싣기 위해 더 기다리는 시간 | `1s` |
+| `SCORING_MODE` | 채점 호출 시점 `PARALLEL` / `SEQUENTIAL` | `SEQUENTIAL` |
+| `SCORING_RESPONSE_WAIT` | 턴 응답에 점수를 싣기 위해 더 기다리는 시간 | `0s` |
 | `SCORING_WARMUP_ENABLED` | 기동 시 루브릭 캐시 예열 | `true` |
-| `GROWTH_BOUNDARY_THRESHOLD` | 성장 기록 편입 경계 설정 하한선(1~5). 비우면 편입 보류 | (비어 있음) |
+| `GROWTH_BOUNDARY_THRESHOLD` | 성장 기록 편입 경계 설정 하한선(1~5). 비우면 적용하지 않는다 | (비어 있음) |
 
 ## API 요약
 
@@ -135,9 +139,14 @@ JINSANGSTOP_RUN_INFERENCE_IT=1 ./gradlew test --tests "*IntensityCapIntegrationT
 - 루브릭은 `ScoringPromptAssembler.RUBRIC`. 직무 조치의 옳고 그름은 채점하지 않는다고 명시하고, 회피·침묵은 정서 안정 가점 없음, 과잉 사과·요구 수용은 공감 인정 아님, 공감 없는 단호한 거절도 경계 설정 가점이라고 적었다.
 - 채점은 직전 `민원인` 대사와 이번 직원 발화만 본다 — 이번 턴의 `민원인` 대사, 카드의 진정 조건·양보 불가선은 모른다.
 - 호출은 슬롯 1, temperature 0, 고정 시드(`SCORING_SEED`), JSON 스키마. 응답 범위·필수 값은 `AttitudeScorer`가 다시 검증하고, 하나라도 어기거나 호출이 실패하면 `FAILED` — 점수는 NULL(정보 없음)이지 0이 아니다.
-- 기본은 연기와 **병렬**(`SCORING_MODE=PARALLEL`). `SEQUENTIAL`이면 연기 응답 직후 시작해 합성 구간과 겹친다.
-- 합성이 끝난 뒤 `SCORING_RESPONSE_WAIT`(기본 1초)까지 기다려 끝나면 턴 응답에 싣고, 아니면 `PENDING`으로 응답한 뒤 끝나는 대로 저장한다. 프론트는 점수 조회 API로 다시 받는다.
-- 서버가 뜨면 루브릭을 슬롯 1에 캐시 예열한다(`SCORING_WARMUP_ENABLED`).
+- 기본은 **순차**(`SCORING_MODE=SEQUENTIAL`) — 연기 응답 직후 시작해 합성 구간과 겹친다. `PARALLEL`이면 연기와 동시에 시작한다.
+  시연 장비에서 병렬은 연기 생성을 48→34.5 tok/s로 늦춰서(2026-11-27 실측) PRD-v2의 전환 경로대로 순차를 기본으로 두었다.
+- 합성이 끝난 뒤 `SCORING_RESPONSE_WAIT`(기본 0초)까지 기다려 끝나면 턴 응답에 싣고, 아니면 `PENDING`으로 응답한 뒤 끝나는 대로 저장한다. 프론트는 점수 조회 API로 다시 받는다.
+  채점은 대개 합성보다 늦게 끝나므로 기다려도 `PENDING`이 되기 쉽고, 기다린 시간은 그대로 턴 지연에 더해진다.
+- 서버가 뜨면 루브릭을 슬롯 1에 캐시 예열한다(`SCORING_WARMUP_ENABLED`). 연기 프롬프트는 세션 시작 때 슬롯 0에 예열한다.
+- **예열은 실제 요청의 정확한 접두사만 올린다**(`InferenceClient.warmup`). 시스템 메시지만 채팅 API로 보내면 생성 프롬프트(`<|im_start|>assistant`)까지 캐시되는데,
+  Qwen3.6-35B-A3B는 그 앞까지 되감는 것이 체크포인트에 달려 있어 첫 턴에 프롬프트 전체를 다시 처리하는 경우가 있었다(연기 7.8초).
+  `/apply-template`로 렌더한 접두사를 `/completion`(생성 0토큰)으로 보내면 첫 턴은 직원 발화 부분(수십 토큰)만 처리한다.
 - **저장 발화 채점 테스트**(재현성 → 축 독립성 → 직무 조치 비채점): 실제 `추론 서비스`를 띄우고 아래를 돌린다. 발화 묶음은 `src/test/resources/scoring/saved-utterances.txt`, 결과는 `build/reports/scoring.md`.
 
 ```bash
@@ -164,12 +173,14 @@ JINSANGSTOP_RUN_INFERENCE_IT=1 ./gradlew test --tests "*ScoringIntegrationTest"
 ### 리포트 · 성장 기록 편입 판정
 
 - 편입 판정은 `GrowthEligibility` **하나**로 한다. 리포트와 성장 기록 조회가 같은 판정을 쓴다.
-- 편입 조건: `진정 종료` AND 모든 턴 `SCORED` AND 경계 설정 **평균** ≥ 하한선(`GROWTH_BOUNDARY_THRESHOLD`, 1~5).
-- 하한선이 비어 있으면(기본값) 모든 세션이 `BOUNDARY_THRESHOLD_UNSET`(편입 보류)다. 수치는 파일럿 데이터로 정한다 — 코드에 박지 않는다.
-- 미편입 사유는 여러 개가 함께 붙는다: `NOT_CALMED` · `UNSCORED_TURNS` · `BOUNDARY_BELOW_THRESHOLD` · `BOUNDARY_THRESHOLD_UNSET`. 각 사유에 사용자 표시용 문구가 있다.
+- 편입 조건: **끝까지 한 훈련**(`진정 종료` 또는 `턴 상한 도달` = 실패) AND 턴이 하나 이상 AND (하한선을 정했으면) 경계 설정 **평균** ≥ 하한선(`GROWTH_BOUNDARY_THRESHOLD`, 1~5).
+- 실패한 훈련도 기록에 남겨 "몇 번 실패하다가 진정시켰는지"가 보이게 한다. 성장 기록 점의 `calmed: false`가 실패이고, y값 `turns`는 쓴 턴 수다. 중단·오류·방치는 빠진다.
+- 채점되지 않은 턴이 있어도 편입한다 — 축 평균은 채점된 턴만으로 낸다.
+- 하한선이 비어 있으면(기본값) 하한선을 적용하지 않는다. 수치는 파일럿 데이터로 정한다 — 코드에 박지 않는다.
+- 미편입 사유는 여러 개가 함께 붙는다: `NOT_COMPLETED` · `NO_TURNS` · `BOUNDARY_BELOW_THRESHOLD`. 각 사유에 사용자 표시용 문구가 있다.
 - 리포트에는 축별 평균(보조 지표)만 있고 합산 점수는 없다. 진정 조건·양보 불가선도 없다.
 - 리포트·판정은 저장하지 않고 조회할 때마다 계산한다. 하한선을 정하면 지난 세션에도 바로 반영된다.
-- 성장 기록은 사용자·카드·`강도`가 같고 편입된 세션만 종료 시각 순으로 준다. 강도는 필수 파라미터다 — 다른 강도를 한 시계열에 섞지 않는다. 하한선이 미정이면 `boundaryThresholdConfigured: false`와 빈 배열.
+- 성장 기록은 사용자·카드·`강도`가 같고 편입된 세션만 종료 시각 순으로 준다. 강도는 필수 파라미터다 — 다른 강도를 한 시계열에 섞지 않는다. 하한선이 미정이면 `boundaryThresholdConfigured: false`이고 하한선 없이 판정한다.
 - `RepresentativeJourneyTest`가 대표 여정(로그인 → 카드 → 강도 1 → 3턴 → 진정 종료 → 리포트 → 재도전 → 성장 기록 점 두 개)을 API로 끝까지 돈다. 음성·추론 서비스는 저장 응답으로 대체한다.
 
 ### 오류 응답 형식

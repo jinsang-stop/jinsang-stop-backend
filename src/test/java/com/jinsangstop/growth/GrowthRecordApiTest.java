@@ -94,6 +94,8 @@ class GrowthRecordApiTest {
 					.andExpect(jsonPath("$.boundaryThresholdConfigured").value(true))
 					.andExpect(jsonPath("$.points[*].sessionId", contains((int) earlier, (int) later)))
 					.andExpect(jsonPath("$.points[0].turnsToCalm").value(7))
+					.andExpect(jsonPath("$.points[0].turns").value(7))
+					.andExpect(jsonPath("$.points[0].calmed").value(true))
 					.andExpect(jsonPath("$.points[1].turnsToCalm").value(4))
 					.andExpect(jsonPath("$.points[1].boundarySetting").value(4.0))
 					.andExpect(jsonPath("$.points[1].total").doesNotExist());
@@ -132,18 +134,23 @@ class GrowthRecordApiTest {
 		}
 
 		@Test
-		@DisplayName("진정 종료가 아니거나 채점되지 않은 턴이 있는 세션은 없다")
-		void notCalmedOrUnscoredExcluded() throws Exception {
+		@DisplayName("턴 상한에 닿은 실패 훈련은 실패 점으로 남고, 중단한 훈련은 없다. 채점 실패 턴이 있어도 남는다")
+		void failuresIncludedAbortedExcluded() throws Exception {
 			long good = goodSession(userId, 1, 5, DAY1);
 			long limit = fixtures.session(userId, 1, 1, "TURN_LIMIT_REACHED", null, DAY2);
 			fixtures.scoredTurn(limit, 1, 4, 4, 4);
-			long aborted = fixtures.session(userId, 1, 1, "ABORTED", null, DAY2);
+			fixtures.scoredTurn(limit, 2, 3, 3, 4);
+			long aborted = fixtures.session(userId, 1, 1, "ABORTED", null, DAY2.plusMinutes(1));
 			fixtures.scoredTurn(aborted, 1, 4, 4, 4);
 			long unscored = fixtures.session(userId, 1, 1, "CALMED", 2, DAY3);
 			fixtures.scoredTurn(unscored, 1, 4, 4, 4);
 			fixtures.failedTurn(unscored, 2);
 
-			growth(1, 1).andExpect(jsonPath("$.points[*].sessionId", contains((int) good)));
+			growth(1, 1).andExpect(jsonPath("$.points[*].sessionId", contains((int) good, (int) limit, (int) unscored)))
+					.andExpect(jsonPath("$.points[1].calmed").value(false))
+					.andExpect(jsonPath("$.points[1].turns").value(2))
+					.andExpect(jsonPath("$.points[1].turnsToCalm").doesNotExist())
+					.andExpect(jsonPath("$.points[2].boundarySetting").value(4.0));
 		}
 
 		@Test
@@ -171,12 +178,12 @@ class GrowthRecordApiTest {
 	class ThresholdUnset extends Base {
 
 		@Test
-		@DisplayName("경계 하한선이 미정이면 점이 없고 그 사실을 알려준다")
-		void onHold() throws Exception {
-			goodSession(userId, 1, 5, DAY1);
+		@DisplayName("경계 하한선이 미정이면 하한선을 적용하지 않고 점이 나온다")
+		void thresholdNotApplied() throws Exception {
+			long good = goodSession(userId, 1, 5, DAY1);
 
 			growth(1, 1).andExpect(jsonPath("$.boundaryThresholdConfigured").value(false))
-					.andExpect(jsonPath("$.points", empty()));
+					.andExpect(jsonPath("$.points[*].sessionId", contains((int) good)));
 		}
 	}
 }

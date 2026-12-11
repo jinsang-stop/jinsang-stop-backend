@@ -45,8 +45,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 class TrainingSessionEndTest {
 
-	private static final String CALM = "{\"대사\": \"알겠어요, 고객센터로 접수해 주세요.\", \"진정함\": true}";
-	private static final String NOT_CALM = "{\"대사\": \"그래서 환불은 언제 해 준다는 거예요?\", \"진정함\": false}";
+	private static final String CALM = "{\"판정\": \"통과\", \"판정근거\": \"대안을 분명히 제시했어요.\", \"대사\": \"알겠어요, 고객센터로 접수해 주세요.\"}";
+	private static final String NOT_CALM = "{\"판정\": \"미달\", \"판정근거\": \"공감 표현이 부족했어요.\", \"대사\": \"그래서 환불은 언제 해 준다는 거예요?\"}";
 	private static final String SCORE = """
 			{"정서안정": {"점수": 4, "근거": "차분했다."}, "공감인정": {"점수": 4, "근거": "인정했다."}, "경계설정": {"점수": 4, "근거": "분명했다."}}""";
 
@@ -79,7 +79,7 @@ class TrainingSessionEndTest {
 		when(voiceClient.isReady()).thenReturn(true);
 		when(inferenceClient.isReady()).thenReturn(true);
 		when(voiceClient.transcribe(any(), anyString())).thenReturn("죄송합니다 손님");
-		when(voiceClient.synthesize(anyString())).thenReturn("RIFF".getBytes());
+		when(voiceClient.synthesize(anyString(), any())).thenReturn("RIFF".getBytes());
 		doAnswer(invocation -> {
 			InferenceClient.ChatRequest request = invocation.getArgument(0);
 			if (request.slot() == AttitudeScorer.SCORING_SLOT) {

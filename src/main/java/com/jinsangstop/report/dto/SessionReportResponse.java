@@ -1,5 +1,6 @@
 package com.jinsangstop.report.dto;
 
+import com.jinsangstop.complainant.SceneJudgement;
 import com.jinsangstop.growth.ExclusionReason;
 import com.jinsangstop.growth.GrowthEligibility;
 import com.jinsangstop.training.domain.TrainingSessionStatus;
@@ -55,12 +56,21 @@ public record SessionReportResponse(
 			String complainantLine,
 			@Schema(description = "민원인이 이 턴에서 진정했는지", example = "false", requiredMode = Schema.RequiredMode.REQUIRED)
 			boolean calmed,
-			@Schema(description = "축별 점수·근거, 또는 정보 없음(FAILED)", requiredMode = Schema.RequiredMode.REQUIRED)
-			TurnScoreResponse score
+			@Schema(description = "축별 점수·근거·조언, 또는 정보 없음(FAILED)", requiredMode = Schema.RequiredMode.REQUIRED)
+			TurnScoreResponse score,
+			@Schema(description = "이 턴이 속한 장면(1부터)", example = "1", requiredMode = Schema.RequiredMode.REQUIRED)
+			int sceneOrder,
+			@Schema(description = "장면 판정 — PASSED / NOT_YET / OFF_TOPIC", example = "PASSED",
+					requiredMode = Schema.RequiredMode.REQUIRED)
+			SceneJudgement judgement,
+			@Schema(description = "판정 근거 — 사용자 피드백 한 줄. 장면 도입 전 턴이면 null",
+					example = "불편을 먼저 인정해서 손님이 한발 물러섰어요.")
+			String judgementReason
 	) {
 		public static ReportTurn from(UtteranceTurn turn) {
 			return new ReportTurn(turn.getTurnNumber(), turn.getUserTranscript(), turn.getComplainantLine(),
-					turn.isCalmed(), TurnScoreResponse.from(turn));
+					turn.isCalmed(), TurnScoreResponse.from(turn), turn.getSceneOrder(), turn.getJudgement(),
+					turn.getJudgementReason());
 		}
 	}
 
@@ -93,8 +103,8 @@ public record SessionReportResponse(
 	/** 미편입 사유 하나 */
 	@Schema(description = "미편입 사유")
 	public record Reason(
-			@Schema(description = "사유 코드 — NOT_CALMED / UNSCORED_TURNS / BOUNDARY_BELOW_THRESHOLD / BOUNDARY_THRESHOLD_UNSET",
-					example = "NOT_CALMED", requiredMode = Schema.RequiredMode.REQUIRED)
+			@Schema(description = "사유 코드 — NOT_COMPLETED / NO_TURNS / BOUNDARY_BELOW_THRESHOLD",
+					example = "NOT_COMPLETED", requiredMode = Schema.RequiredMode.REQUIRED)
 			ExclusionReason code,
 			@Schema(description = "사용자 표시용 문구", example = "진정 종료로 끝나지 않은 훈련은 성장 기록에 들어가지 않아요.",
 					requiredMode = Schema.RequiredMode.REQUIRED)

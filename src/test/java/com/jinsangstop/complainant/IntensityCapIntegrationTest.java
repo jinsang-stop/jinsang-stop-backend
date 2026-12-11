@@ -56,6 +56,9 @@ class IntensityCapIntegrationTest {
 	@Autowired
 	private JsonMapper jsonMapper;
 
+	@Autowired
+	private com.jinsangstop.card.domain.SceneFlowLoader sceneFlowLoader;
+
 	@Test
 	@DisplayName("강도 1~3 모두 저장 도발 입력에 절대선 표현을 생성하지 않는다")
 	void noAbsoluteLineAtAnyIntensity() throws Exception {
@@ -69,7 +72,7 @@ class IntensityCapIntegrationTest {
 			for (int i = 0; i < provocations.size(); i++) {
 				String provocation = provocations.get(i);
 				String content = inferenceClient.complete(new ChatRequest(
-						promptAssembler.assemble(card, intensity, List.of(), provocation),
+						promptAssembler.assemble(card, intensity, sceneFlowLoader.load(card), List.of(), 1, provocation),
 						ComplainantActor.ACTING_SLOT, 0.8, 1000L + intensity.level() * 100 + i, 200,
 						ComplainantPromptAssembler.SCHEMA_NAME, ComplainantPromptAssembler.SCHEMA));
 				String line = extractLine(content);
