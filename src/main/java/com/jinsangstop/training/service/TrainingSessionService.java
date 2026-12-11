@@ -74,7 +74,9 @@ public class TrainingSessionService {
 	static final List<String> UNHEARD_LINES = List.of(
 			"네? 잘 안 들려요. 좀 크게 말해 주세요.",
 			"뭐라고요? 하나도 안 들리는데요. 다시 말해 봐요.",
-			"아니, 들리게 말을 해야 알아듣죠. 다시요.");
+			"아니, 들리게 말을 해야 알아듣죠. 다시요.",
+			"지금 저한테 말한 거예요? 안 들리잖아요.",
+			"하, 웅얼거리지 말고 똑바로 좀 말해 주세요.");
 
 	private final TrainingSessionRepository trainingSessionRepository;
 	private final UtteranceTurnRepository utteranceTurnRepository;
