@@ -167,7 +167,8 @@ class SceneFlowTest {
 		InferenceClient.ChatRequest second = captor.getAllValues().stream().filter(r -> r.slot() == 0).toList().get(1);
 		List<InferenceClient.Message> messages = second.messages();
 		assertThat(messages.get(0).content())
-				.contains("[장면 흐름]", "1. 불만 터뜨리기", "직원이 넘어야 할 기준: 안 되는 것을 차분히 설명한다.", OPENING, "동문서답");
+				.contains("[장면 흐름]", "1. 불만 터뜨리기", "직원이 넘어야 할 기준: 안 되는 것을 차분히 설명한다.", OPENING, "동문서답",
+						"받아 적기 오류를 이유로", "[진상 연기 요령]");
 		assertThat(messages.get(1).content())
 				.isEqualTo("[현재 장면 1/3 · 불만 터뜨리기 | 이번 판정 기준: 불편을 먼저 인정한다.]\n직원: 죄송합니다 손님");
 		assertThat(messages.get(2).content()).startsWith("{\"판정\":\"통과\"");
