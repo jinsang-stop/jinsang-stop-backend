@@ -103,8 +103,8 @@ public record SessionReportResponse(
 	/** 미편입 사유 하나 */
 	@Schema(description = "미편입 사유")
 	public record Reason(
-			@Schema(description = "사유 코드 — NOT_CALMED / UNSCORED_TURNS / BOUNDARY_BELOW_THRESHOLD / BOUNDARY_THRESHOLD_UNSET",
-					example = "NOT_CALMED", requiredMode = Schema.RequiredMode.REQUIRED)
+			@Schema(description = "사유 코드 — NOT_COMPLETED / NO_TURNS / BOUNDARY_BELOW_THRESHOLD",
+					example = "NOT_COMPLETED", requiredMode = Schema.RequiredMode.REQUIRED)
 			ExclusionReason code,
 			@Schema(description = "사용자 표시용 문구", example = "진정 종료로 끝나지 않은 훈련은 성장 기록에 들어가지 않아요.",
 					requiredMode = Schema.RequiredMode.REQUIRED)

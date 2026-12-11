@@ -2,7 +2,6 @@ package com.jinsangstop.growth;
 
 import com.jinsangstop.scoring.AttitudeAxis;
 import com.jinsangstop.scoring.AttitudeScores;
-import com.jinsangstop.training.domain.ScoreStatus;
 import com.jinsangstop.training.domain.TrainingSession;
 import com.jinsangstop.training.domain.TrainingSessionStatus;
 import com.jinsangstop.training.domain.UtteranceTurn;
@@ -16,8 +15,9 @@ import java.util.OptionalDouble;
 
 /**
  * 성장 기록 편입 판정 — 리포트(#7)와 성장 기록 조회(#8)가 함께 쓰는 단 하나의 판정 로직.
- * 편입 조건: 진정 종료 AND 모든 발화 턴 채점됨 AND 경계 설정 평균 ≥ 하한선(PRD v2).
- * 하한선은 설정값(GROWTH_BOUNDARY_THRESHOLD)이고, 비어 있으면 모든 세션을 "편입 보류"로 둔다 — 임의 숫자를 코드에 박지 않는다.
+ * 편입 조건: 끝까지 한 훈련(진정 종료 또는 턴 상한 도달 = 실패) AND 발화 턴이 하나 이상.
+ * 실패한 훈련도 기록에 남겨 "몇 번 실패하다가 진정시켰는지"가 보이게 한다. 축 평균은 채점된 턴만으로 낸다.
+ * 경계 설정 하한선(GROWTH_BOUNDARY_THRESHOLD)을 설정했을 때만 그 아래 세션을 뺀다 — 비어 있으면 적용하지 않는다.
  */
 @Component
 public class GrowthEligibility {
@@ -58,22 +58,23 @@ public class GrowthEligibility {
 	/** 세션 하나를 판정한다. turns는 그 세션의 턴 전부다. */
 	public Result evaluate(TrainingSession session, List<UtteranceTurn> turns) {
 		List<ExclusionReason> reasons = new ArrayList<>();
-		if (session.getStatus() != TrainingSessionStatus.CALMED) {
-			reasons.add(ExclusionReason.NOT_CALMED);
+		if (!isFinished(session.getStatus())) {
+			reasons.add(ExclusionReason.NOT_COMPLETED);
 		}
-		// 턴이 하나도 없으면(첫 턴에서 시스템 오류 등) "채점되지 않은 턴이 있다"는 사유는 사실이 아니므로 붙이지 않는다.
-		// 그런 세션은 진정 종료일 수 없어 NOT_CALMED가 이미 붙는다.
-		boolean hasUnscoredTurn = turns.stream().anyMatch(t -> t.getScoreStatus() != ScoreStatus.SCORED);
-		if (hasUnscoredTurn) {
-			reasons.add(ExclusionReason.UNSCORED_TURNS);
+		if (turns.isEmpty()) {
+			reasons.add(ExclusionReason.NO_TURNS);
 		}
 		AxisAverages averages = averages(turns);
-		if (boundaryThreshold.isEmpty()) {
-			reasons.add(ExclusionReason.BOUNDARY_THRESHOLD_UNSET);
-		} else if (averages.boundarySetting() != null && averages.boundarySetting() < boundaryThreshold.get()) {
+		if (boundaryThreshold.isPresent() && averages.boundarySetting() != null
+				&& averages.boundarySetting() < boundaryThreshold.get()) {
 			reasons.add(ExclusionReason.BOUNDARY_BELOW_THRESHOLD);
 		}
 		return new Result(reasons.isEmpty(), List.copyOf(reasons), averages);
+	}
+
+	/** 끝까지 한 훈련인지 — 진정 종료(성공) 또는 턴 상한 도달(실패) */
+	public static boolean isFinished(TrainingSessionStatus status) {
+		return status == TrainingSessionStatus.CALMED || status == TrainingSessionStatus.TURN_LIMIT_REACHED;
 	}
 
 	/** 채점된 턴만으로 축별 평균 */

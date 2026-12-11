@@ -43,17 +43,16 @@ public class GrowthRecordService {
 		ScenarioCard card = scenarioCardRepository.findByIdAndCardType(cardId, CardType.OFFICIAL)
 				.orElseThrow(() -> new BusinessException(ErrorCode.CARD_NOT_FOUND));
 
-		// 진정 종료가 아니면 어차피 편입되지 않으므로 후보는 진정 종료 세션으로 좁힌다
+		// 끝까지 한 훈련(진정 종료·턴 상한 도달)만 후보다 — 중단·오류는 어차피 편입되지 않는다
 		List<TrainingSession> candidates = trainingSessionRepository
-				.findAllByUserIdAndCardIdAndIntensityAndStatusOrderByEndedAtAsc(userId, cardId, intensity,
-						TrainingSessionStatus.CALMED);
+				.findAllByUserIdAndCardIdAndIntensityAndStatusInOrderByEndedAtAsc(userId, cardId, intensity,
+						List.of(TrainingSessionStatus.CALMED, TrainingSessionStatus.TURN_LIMIT_REACHED));
 		List<GrowthRecordResponse.Point> points = new ArrayList<>();
 		for (TrainingSession session : candidates) {
 			GrowthEligibility.Result result = growthEligibility.evaluate(session,
 					utteranceTurnRepository.findAllBySessionIdOrderByTurnNumberAsc(session.getId()));
 			if (result.included()) {
-				points.add(GrowthRecordResponse.Point.of(session.getId(), session.getEndedAt(), session.getTurnsToCalm(),
-						result.averages()));
+				points.add(GrowthRecordResponse.Point.of(session, result.averages()));
 			}
 		}
 		return new GrowthRecordResponse(card.getId(), card.getName(), intensity,

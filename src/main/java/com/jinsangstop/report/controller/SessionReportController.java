@@ -36,7 +36,7 @@ public class SessionReportController {
 			  "cardName": "영수증 없는 도시락 환불",
 			  "complainantRoleName": "손님",
 			  "intensity": 1,
-			  "endReason": "TURN_LIMIT_REACHED",
+			  "endReason": "ABORTED",
 			  "turnsToCalm": null,
 			  "startedAt": "2026-10-28T14:00:00",
 			  "endedAt": "2026-10-28T14:09:12",
@@ -66,8 +66,7 @@ public class SessionReportController {
 			  "growthRecord": {
 			    "included": false,
 			    "reasons": [
-			      { "code": "NOT_CALMED", "message": "진정 종료로 끝나지 않은 훈련은 성장 기록에 들어가지 않아요." },
-			      { "code": "UNSCORED_TURNS", "message": "채점되지 않은 턴이 있어 성장 기록에 넣지 않았어요." }
+			      { "code": "NOT_COMPLETED", "message": "중단했거나 오류로 끝난 훈련은 성장 기록에 들어가지 않아요." }
 			    ]
 			  }
 			}""";
