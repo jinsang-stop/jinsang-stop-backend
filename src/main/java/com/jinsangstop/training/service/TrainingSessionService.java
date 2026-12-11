@@ -291,7 +291,7 @@ public class TrainingSessionService {
 			scoredInTime.ifPresent(result -> applyScoring(turn, result));
 			UtteranceTurn savedTurn = utteranceTurnRepository.save(turn);
 			// 진정했으면 진정 종료, 아니면 하드 턴 상한 도달 여부 — 끝나면 진행 중 자리가 비워진다
-			if (locked.judgeEnd(calmed, card.getHardTurnLimit(), now)) {
+			if (locked.judgeEnd(calmed, flow.hardTurnLimit(), now)) {
 				log.info("훈련 세션 종료: sessionId={}, reason={}, turnsToCalm={}", sessionId, locked.getStatus(),
 						locked.getTurnsToCalm());
 			}

@@ -7,12 +7,16 @@ import org.springframework.stereotype.Component;
 public class SceneFlowLoader {
 
 	private final CardSceneRepository cardSceneRepository;
+	private final TrainingLength trainingLength;
 
-	public SceneFlowLoader(CardSceneRepository cardSceneRepository) {
+	public SceneFlowLoader(CardSceneRepository cardSceneRepository, TrainingLength trainingLength) {
 		this.cardSceneRepository = cardSceneRepository;
+		this.trainingLength = trainingLength;
 	}
 
 	public SceneFlow load(ScenarioCard card) {
-		return SceneFlow.of(card, cardSceneRepository.findAllByCardIdOrderBySceneOrderAsc(card.getId()));
+		return SceneFlow.of(card,
+				trainingLength.shorten(cardSceneRepository.findAllByCardIdOrderBySceneOrderAsc(card.getId())),
+				trainingLength.turnLimit(card));
 	}
 }

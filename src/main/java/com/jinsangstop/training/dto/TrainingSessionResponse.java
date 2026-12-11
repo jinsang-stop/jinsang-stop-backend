@@ -78,7 +78,7 @@ public record TrainingSessionResponse(
 				card.getId(),
 				card.getComplainantRoleName(),
 				session.getIntensity(),
-				card.getHardTurnLimit(),
+				flow.hardTurnLimit(),
 				session.getStatus(),
 				session.getTurnCount(),
 				session.getStartedAt(),

@@ -57,6 +57,18 @@ public class CardScene {
 		return scene;
 	}
 
+	/** 순서만 바꾼 사본 — 훈련 길이를 줄일 때 쓴다. 저장하지 않는다(영속 상태가 아니다) */
+	CardScene withOrder(int order) {
+		CardScene copy = new CardScene();
+		copy.cardId = cardId;
+		copy.sceneOrder = order;
+		copy.title = title;
+		copy.complainantBehavior = complainantBehavior;
+		copy.passCondition = passCondition;
+		copy.mood = mood;
+		return copy;
+	}
+
 	public Long getCardId() {
 		return cardId;
 	}
