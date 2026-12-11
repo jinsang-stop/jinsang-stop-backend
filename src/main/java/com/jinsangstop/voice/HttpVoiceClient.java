@@ -113,8 +113,7 @@ public class HttpVoiceClient implements VoiceClient {
 			byte[] audio = transcribeClient.post()
 					.uri("/synthesize")
 					.contentType(MediaType.APPLICATION_JSON)
-					.body(Map.of("text", text, "speed", style.speed(), "pitch_semitones", style.pitchSemitones(),
-							"gain_db", style.gainDb()))
+					.body(synthesisBody(text, style))
 					.retrieve()
 					.onStatus(status -> status.isError(), (request, res) -> {
 						// 합성 실패는 음성 서비스가 422를 두지 않고 전부 자기 쪽 문제로 보고한다(음성 저장소 README)
@@ -138,4 +137,17 @@ public class HttpVoiceClient implements VoiceClient {
 	record TranscribeResponse(String text) {
 	}
 
+	/** 합성 요청 본문 — 음색은 정해 둔 카드만 보낸다(없으면 음성 서비스가 음높이를 따라가게 둔다) */
+	static Map<String, Object> synthesisBody(String text, VoiceStyle style) {
+		Map<String, Object> body = new java.util.LinkedHashMap<>();
+		body.put("text", text);
+		body.put("speed", style.speed());
+		body.put("pitch_semitones", style.pitchSemitones());
+		body.put("gain_db", style.gainDb());
+		body.put("intonation", style.intonation());
+		if (style.formantShift() != null) {
+			body.put("formant_shift", style.formantShift());
+		}
+		return body;
+	}
 }

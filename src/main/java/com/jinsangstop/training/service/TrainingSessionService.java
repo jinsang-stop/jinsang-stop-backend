@@ -181,7 +181,7 @@ public class TrainingSessionService {
 			try {
 				ComplainantMood openingMood = ComplainantMood.fromKey(flow.at(1).getMood());
 				openingAudio = Base64.getEncoder().encodeToString(
-						voiceClient.synthesize(openingLine, openingMood.voice(card.getVoicePitch())));
+						voiceClient.synthesize(openingLine, openingMood.voice(card.voice())));
 			} catch (VoiceServiceException e) {
 				log.warn("첫 마디 합성 실패(글로만 보여 준다): {}", e.getMessage());
 			}
@@ -262,7 +262,7 @@ public class TrainingSessionService {
 		// 4) 합성 — 출력 검사를 통과한 대사만 여기까지 온다
 		// 감정 — 화면 표정과 합성 목소리를 같은 값으로 맞춘다
 		ComplainantMood mood = moodOf(reply.judgement(), flow, currentScene, pastTurns);
-		byte[] speech = synthesize(reply.line(), mood.voice(card.getVoicePitch()));
+		byte[] speech = synthesize(reply.line(), mood.voice(card.voice()));
 		long synthesizedNanos = System.nanoTime();
 		Optional<Optional<AttitudeScores>> scoredInTime = awaitScoring(scoring);
 
@@ -327,7 +327,7 @@ public class TrainingSessionService {
 	private UtteranceTurnResponse unheard(TrainingSession session, ScenarioCard card) {
 		String line = UNHEARD_LINES.get(ThreadLocalRandom.current().nextInt(UNHEARD_LINES.size()));
 		ComplainantMood mood = ComplainantMood.CONFUSED;
-		byte[] speech = synthesize(line, mood.voice(card.getVoicePitch()));
+		byte[] speech = synthesize(line, mood.voice(card.voice()));
 		log.info("목소리 안 들림: sessionId={}, turnCount={}", session.getId(), session.getTurnCount());
 		return new UtteranceTurnResponse(UtteranceTurnResponse.Kind.UNHEARD, session.getId(), session.getTurnCount(),
 				"", line, false, null, null, session.getCurrentScene(), false, mood.key(),

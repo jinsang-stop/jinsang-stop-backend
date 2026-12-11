@@ -178,7 +178,8 @@ class SceneFlowTest {
 	@Test
 	@DisplayName("감정 — 미달이 이어지면 분노, 동문서답은 어리둥절, 통과는 누그러짐, 마지막 통과는 진정이고 목소리도 그에 맞춘다")
 	void moodDrivesVoice() throws Exception {
-		jdbcTemplate.update("UPDATE scenario_card SET voice_pitch = -4 WHERE id = 1");
+		jdbcTemplate.update(
+				"UPDATE scenario_card SET voice_pitch = -4, voice_formant = 0.85, voice_speed = 1.0, voice_intonation = 0.5 WHERE id = 1");
 		MockHttpSession user = signup("scene01");
 		long sessionId = start(user);
 		ArgumentCaptor<com.jinsangstop.voice.VoiceStyle> styles =
@@ -206,6 +207,10 @@ class SceneFlowTest {
 		assertThat(angry.gainDb()).isGreaterThan(annoyed.gainDb());
 		assertThat(calm.speed()).isLessThan(1.0);
 		assertThat(calm.pitchSemitones()).isLessThan(-4.0);
+		// 억양은 분노가 가장 출렁이고 진정이 가장 평탄하다. 음색은 캐릭터 고유값 그대로다
+		assertThat(angry.intonation()).isGreaterThan(annoyed.intonation());
+		assertThat(calm.intonation()).isLessThan(0.5);
+		assertThat(all).allSatisfy(style -> assertThat(style.formantShift()).isEqualTo(0.85));
 	}
 
 	@Test
