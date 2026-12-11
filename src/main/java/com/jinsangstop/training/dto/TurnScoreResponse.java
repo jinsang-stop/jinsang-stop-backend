@@ -21,7 +21,10 @@ public record TurnScoreResponse(
 		@Schema(description = "공감 인정")
 		AxisScoreResponse empathyAcknowledgement,
 		@Schema(description = "경계 설정")
-		AxisScoreResponse boundarySetting
+		AxisScoreResponse boundarySetting,
+		@Schema(description = "다음 한마디를 위한 조언 한 줄 — 점수가 아니라 행동 제안. 없을 수 있다",
+				example = "손님이 기다린 시간을 먼저 짚어 주고 대안을 말해 보세요.")
+		String advice
 ) {
 
 	/** 축 하나의 점수와 근거 */
@@ -45,7 +48,9 @@ public record TurnScoreResponse(
 				.map(s -> new TurnScoreResponse(turn.getTurnNumber(), ScoreStatus.SCORED,
 						AxisScoreResponse.from(s.emotionalStability()),
 						AxisScoreResponse.from(s.empathyAcknowledgement()),
-						AxisScoreResponse.from(s.boundarySetting())))
-				.orElseGet(() -> new TurnScoreResponse(turn.getTurnNumber(), turn.getScoreStatus(), null, null, null));
+						AxisScoreResponse.from(s.boundarySetting()),
+						s.advice()))
+				.orElseGet(() -> new TurnScoreResponse(turn.getTurnNumber(), turn.getScoreStatus(), null, null, null,
+						null));
 	}
 }

@@ -1,14 +1,16 @@
 package com.jinsangstop.training.dto;
 
 import com.jinsangstop.card.domain.ScenarioCard;
+import com.jinsangstop.card.domain.SceneFlow;
 import com.jinsangstop.training.domain.TrainingSession;
 import com.jinsangstop.training.domain.TrainingSessionStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
- * 시작된 훈련 세션 정보. 카드의 진정 조건·양보 불가선은 담지 않는다.
+ * 훈련 세션 정보. 카드의 진정 조건·양보 불가선·장면 통과 조건은 담지 않는다.
  */
 @Schema(description = "훈련 세션 정보")
 public record TrainingSessionResponse(
@@ -33,11 +35,44 @@ public record TrainingSessionResponse(
 		@Schema(description = "소요 턴 수 — 진정 종료(CALMED)일 때만 값이 있다")
 		Integer turnsToCalm,
 		@Schema(description = "종료 시각 — 진행 중이면 null")
-		LocalDateTime endedAt
+		LocalDateTime endedAt,
+		@Schema(description = "카드의 장면 순서 — 화면 진행 막대에 쓴다", requiredMode = Schema.RequiredMode.REQUIRED)
+		List<SceneSummary> scenes,
+		@Schema(description = "지금 장면(1부터)", example = "1", requiredMode = Schema.RequiredMode.REQUIRED)
+		int currentScene,
+		@Schema(description = "민원인의 첫 마디 — 세션 시작 응답에만 온다. 카드에 없으면 null",
+				example = "저기요! 어제 여기서 산 도시락인데 열어 보니까 상했잖아요.")
+		String openingLine,
+		@Schema(description = "첫 마디 합성 음성(Base64 WAV) — 세션 시작 응답에만 온다. 합성에 실패하면 null")
+		String openingAudio,
+		@Schema(description = "첫 마디 음성 형식", example = "audio/wav")
+		String openingAudioContentType
 ) {
 
-	/** 세션과 카드에서 만든다. */
-	public static TrainingSessionResponse of(TrainingSession session, ScenarioCard card) {
+	/** 장면 하나 — 이름과 기본 표정만. 통과 조건은 내려가지 않는다 */
+	@Schema(description = "장면")
+	public record SceneSummary(
+			@Schema(description = "순서(1부터)", example = "1", requiredMode = Schema.RequiredMode.REQUIRED)
+			int order,
+			@Schema(description = "장면 이름", example = "불만 터뜨리기", requiredMode = Schema.RequiredMode.REQUIRED)
+			String title,
+			@Schema(description = "이 장면에서 민원인의 기본 표정 — annoyed / angry", example = "annoyed",
+					requiredMode = Schema.RequiredMode.REQUIRED)
+			String mood
+	) {
+	}
+
+	/** 세션·카드·장면에서 만든다(첫 마디 없음 — 조회·중단 응답). */
+	public static TrainingSessionResponse of(TrainingSession session, ScenarioCard card, SceneFlow flow) {
+		return of(session, card, flow, null, null);
+	}
+
+	/** 세션 시작 응답 — 첫 마디와 그 합성 음성을 싣는다. */
+	public static TrainingSessionResponse of(TrainingSession session, ScenarioCard card, SceneFlow flow,
+			String openingLine, String openingAudio) {
+		List<SceneSummary> scenes = flow.scenes().stream()
+				.map(s -> new SceneSummary(s.getSceneOrder(), s.getTitle(), s.getMood()))
+				.toList();
 		return new TrainingSessionResponse(
 				session.getId(),
 				card.getId(),
@@ -48,6 +83,11 @@ public record TrainingSessionResponse(
 				session.getTurnCount(),
 				session.getStartedAt(),
 				session.getTurnsToCalm(),
-				session.getEndedAt());
+				session.getEndedAt(),
+				scenes,
+				session.getCurrentScene(),
+				openingLine,
+				openingAudio,
+				openingAudio == null ? null : "audio/wav");
 	}
 }

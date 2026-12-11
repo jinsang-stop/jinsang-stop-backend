@@ -1,5 +1,6 @@
 package com.jinsangstop.training.domain;
 
+import com.jinsangstop.complainant.SceneJudgement;
 import com.jinsangstop.scoring.AttitudeScores;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -76,24 +77,45 @@ public class UtteranceTurn {
 	@Column(name = "boundary_setting_reason", length = 200)
 	private String boundarySettingReason;
 
+	/** 이 턴이 속한 장면(1부터) */
+	@Column(name = "scene_order")
+	private Integer sceneOrder;
+
+	/** 연기 호출의 장면 판정 */
+	@Enumerated(EnumType.STRING)
+	@Column(length = 20)
+	private SceneJudgement judgement;
+
+	/** 판정 근거 — 사용자에게 보여 주는 피드백 */
+	@Column(name = "judgement_reason", length = 200)
+	private String judgementReason;
+
+	/** 채점의 한 줄 조언 */
+	@Column(length = 200)
+	private String advice;
+
 	/** JPA 전용 기본 생성자 */
 	protected UtteranceTurn() {
 	}
 
 	private UtteranceTurn(Long sessionId, int turnNumber, String userTranscript, String complainantLine,
-			boolean calmed, LocalDateTime createdAt) {
+			boolean calmed, int sceneOrder, SceneJudgement judgement, String judgementReason, LocalDateTime createdAt) {
 		this.sessionId = sessionId;
 		this.turnNumber = turnNumber;
 		this.userTranscript = userTranscript;
 		this.complainantLine = complainantLine;
 		this.calmed = calmed;
+		this.sceneOrder = sceneOrder;
+		this.judgement = judgement;
+		this.judgementReason = judgementReason;
 		this.createdAt = createdAt;
 	}
 
 	/** 확정된 턴을 만든다 — 사용자 전사와 그에 대한 민원인 응답 한 쌍(ADR-0001). */
 	public static UtteranceTurn of(Long sessionId, int turnNumber, String userTranscript, String complainantLine,
-			boolean calmed, LocalDateTime createdAt) {
-		return new UtteranceTurn(sessionId, turnNumber, userTranscript, complainantLine, calmed, createdAt);
+			boolean calmed, int sceneOrder, SceneJudgement judgement, String judgementReason, LocalDateTime createdAt) {
+		return new UtteranceTurn(sessionId, turnNumber, userTranscript, complainantLine, calmed, sceneOrder, judgement,
+				judgementReason, createdAt);
 	}
 
 	/** 채점 결과를 기록한다. */
@@ -105,6 +127,7 @@ public class UtteranceTurn {
 		this.empathyAcknowledgementReason = scores.empathyAcknowledgement().reason();
 		this.boundarySettingScore = scores.boundarySetting().score();
 		this.boundarySettingReason = scores.boundarySetting().reason();
+		this.advice = scores.advice();
 	}
 
 	/** 채점 실패 — 점수는 비워 둔다(0으로 채우지 않는다). */
@@ -116,6 +139,7 @@ public class UtteranceTurn {
 		this.empathyAcknowledgementReason = null;
 		this.boundarySettingScore = null;
 		this.boundarySettingReason = null;
+		this.advice = null;
 	}
 
 	/** 채점 결과(있으면)를 돌려준다. SCORED가 아니면 빈 값 */
@@ -126,7 +150,29 @@ public class UtteranceTurn {
 		return Optional.of(new AttitudeScores(
 				new AttitudeScores.AxisScore(emotionalStabilityScore, emotionalStabilityReason),
 				new AttitudeScores.AxisScore(empathyAcknowledgementScore, empathyAcknowledgementReason),
-				new AttitudeScores.AxisScore(boundarySettingScore, boundarySettingReason)));
+				new AttitudeScores.AxisScore(boundarySettingScore, boundarySettingReason),
+				advice));
+	}
+
+	/** 장면 순서. 장면 도입 전에 저장된 턴은 1로 본다 */
+	public int getSceneOrder() {
+		return sceneOrder == null ? 1 : sceneOrder;
+	}
+
+	/** 장면 판정. 장면 도입 전에 저장된 턴은 진정 여부로 본다 */
+	public SceneJudgement getJudgement() {
+		if (judgement != null) {
+			return judgement;
+		}
+		return calmed ? SceneJudgement.PASSED : SceneJudgement.NOT_YET;
+	}
+
+	public String getJudgementReason() {
+		return judgementReason;
+	}
+
+	public String getAdvice() {
+		return advice;
 	}
 
 	public Long getId() {

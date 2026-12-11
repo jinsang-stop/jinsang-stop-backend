@@ -85,10 +85,25 @@ public class AttitudeScorer {
 			if (emotional == null || empathy == null || boundary == null) {
 				return Optional.empty();
 			}
-			return Optional.of(new AttitudeScores(emotional, empathy, boundary));
+			return Optional.of(new AttitudeScores(emotional, empathy, boundary, advice(root)));
 		} catch (RuntimeException e) {
 			return Optional.empty();
 		}
+	}
+
+	/** 조언은 없거나 깨져도 점수를 버리지 않는다 — 조언만 비운다 */
+	private static String advice(JsonNode root) {
+		JsonNode node = root.get(ScoringPromptAssembler.ADVICE_KEY);
+		if (node == null || !node.isString()) {
+			return null;
+		}
+		String text = node.asString().strip();
+		if (text.isEmpty()) {
+			return null;
+		}
+		return text.length() > ScoringPromptAssembler.MAX_ADVICE_CHARS
+				? text.substring(0, ScoringPromptAssembler.MAX_ADVICE_CHARS)
+				: text;
 	}
 
 	private static AxisScore axis(JsonNode root, AttitudeAxis axis) {

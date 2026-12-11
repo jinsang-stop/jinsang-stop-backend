@@ -62,6 +62,15 @@ public class ScenarioCard {
 	@Column(name = "hard_turn_limit", nullable = false)
 	private int hardTurnLimit;
 
+	/** 첫 마디 — 세션을 시작하면 민원인이 먼저 건네는 말. 없으면 사용자가 먼저 말한다 */
+	@Column(name = "opening_line", columnDefinition = "TEXT")
+	private String openingLine;
+
+	/** 민원인 목소리의 기본 음높이(반음) — 합성 화자가 하나뿐이라 음높이로 캐릭터를 나눈다 */
+	@Column(name = "voice_pitch", nullable = false)
+	private double voicePitch;
+
+
 	/** 등록 시각 */
 	@Column(name = "created_at", nullable = false, insertable = false, updatable = false)
 	private LocalDateTime createdAt;
@@ -108,6 +117,14 @@ public class ScenarioCard {
 
 	public int getHardTurnLimit() {
 		return hardTurnLimit;
+	}
+
+	public String getOpeningLine() {
+		return openingLine;
+	}
+
+	public double getVoicePitch() {
+		return voicePitch;
 	}
 
 	public LocalDateTime getCreatedAt() {

@@ -108,12 +108,13 @@ public class HttpVoiceClient implements VoiceClient {
 
 	/** POST /synthesize — 응답 본문은 JSON이 아니라 audio/wav 바이트다. */
 	@Override
-	public byte[] synthesize(String text) {
+	public byte[] synthesize(String text, VoiceStyle style) {
 		try {
 			byte[] audio = transcribeClient.post()
 					.uri("/synthesize")
 					.contentType(MediaType.APPLICATION_JSON)
-					.body(Map.of("text", text))
+					.body(Map.of("text", text, "speed", style.speed(), "pitch_semitones", style.pitchSemitones(),
+							"gain_db", style.gainDb()))
 					.retrieve()
 					.onStatus(status -> status.isError(), (request, res) -> {
 						// 합성 실패는 음성 서비스가 422를 두지 않고 전부 자기 쪽 문제로 보고한다(음성 저장소 README)
@@ -136,4 +137,5 @@ public class HttpVoiceClient implements VoiceClient {
 	@JsonIgnoreProperties(ignoreUnknown = true)
 	record TranscribeResponse(String text) {
 	}
+
 }

@@ -88,7 +88,7 @@ class TrainingSessionApiTest {
 	private InferenceClient inferenceClient;
 
 	/** 출력 검사를 통과하는 평범한 민원인 응답 */
-	private static final String OK_REPLY = "{\"대사\": \"영수증이 없으면 어떡하라는 거예요?\", \"진정함\": false}";
+	private static final String OK_REPLY = "{\"판정\": \"미달\", \"판정근거\": \"공감 표현이 부족했어요.\", \"대사\": \"영수증이 없으면 어떡하라는 거예요?\"}";
 	/** 유효한 채점 응답 */
 	private static final String SCORE_JSON = """
 			{"정서안정": {"점수": 4, "근거": "차분한 말투를 유지했다."},
@@ -107,7 +107,7 @@ class TrainingSessionApiTest {
 		when(inferenceClient.isReady()).thenReturn(true);
 		scoreJson = SCORE_JSON;
 		stubActing(OK_REPLY);
-		when(voiceClient.synthesize(anyString())).thenReturn(SPEECH);
+		when(voiceClient.synthesize(anyString(), any())).thenReturn(SPEECH);
 		when(voiceClient.transcribe(any(), anyString())).thenReturn("죄송합니다 손님");
 	}
 
@@ -256,22 +256,29 @@ class TrainingSessionApiTest {
 	}
 
 	@Test
-	@DisplayName("빈 전사는 422이고 턴 번호와 turn_count를 소모하지 않는다")
+	@DisplayName("빈 전사는 UNHEARD — 민원인이 크게 말해 달라고 되묻고, 턴 번호와 turn_count를 소모하지 않는다")
 	void emptyTranscriptDoesNotConsumeTurn() throws Exception {
 		MockHttpSession user = signup("trainee01");
 		long sessionId = sessionId(startSession(user, 1, 1));
 		when(voiceClient.transcribe(any(), anyString())).thenReturn("", "   ", "죄송합니다 손님");
 
 		submitTurn(user, sessionId, AUDIO)
-				.andExpect(status().isUnprocessableContent())
-				.andExpect(jsonPath("$.code").value("EMPTY_TRANSCRIPT"))
-				.andExpect(jsonPath("$.message").value("말소리가 들리지 않았어요. 다시 말해 주세요."));
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.kind").value("UNHEARD"))
+				.andExpect(jsonPath("$.turnNumber").value(0))
+				.andExpect(jsonPath("$.complainantLine").value(org.hamcrest.Matchers.in(
+						com.jinsangstop.training.service.TrainingSessionServiceTestAccess.unheardLines())))
+				.andExpect(jsonPath("$.complainantAudio").isNotEmpty())
+				.andExpect(jsonPath("$.judgement").doesNotExist())
+				.andExpect(jsonPath("$.score").doesNotExist());
 		submitTurn(user, sessionId, AUDIO)
-				.andExpect(status().isUnprocessableContent())
-				.andExpect(jsonPath("$.code").value("EMPTY_TRANSCRIPT"));
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.kind").value("UNHEARD"));
 
 		assertThat(turnCount(sessionId)).isZero();
 		assertThat(countTurns(sessionId)).isZero();
+		// 안 들림은 연기·채점 호출을 하지 않는다
+		verify(inferenceClient, org.mockito.Mockito.never()).complete(any());
 
 		// 빈 전사 두 번 뒤의 첫 정상 턴은 여전히 1번이다
 		submitTurn(user, sessionId, AUDIO)
@@ -413,9 +420,15 @@ class TrainingSessionApiTest {
 		List<InferenceClient.Message> messages = second.messages();
 		assertThat(messages).hasSize(4);
 		assertThat(messages.get(0).content()).contains("강도 2단계", "언성을 높이고 반말을 섞는다").doesNotContain("고성으로 말을 몰아붙인다");
-		assertThat(messages.get(1).content()).isEqualTo("직원: 어서 오세요");
-		assertThat(messages.get(2).content()).contains("영수증이 없으면 어떡하라는 거예요?");
-		assertThat(messages.get(3).content()).isEqualTo("직원: 영수증 있으세요?");
+		// 장면을 안 쓴 카드는 진정 조건 하나짜리 장면으로 본다 — 직원 발화에 장면 머리말이 붙는다
+		// 판정 기준은 그 장면의 통과 조건 — 장면이 없는 카드는 카드의 진정 조건이다
+		assertThat(messages.get(1).content())
+				.startsWith("[현재 장면 1/1 · 진정시키기 | 이번 판정 기준: 직원이 상한 음식 때문에")
+				.endsWith("]\n직원: 어서 오세요");
+		assertThat(messages.get(2).content()).contains("영수증이 없으면 어떡하라는 거예요?", "\"판정\":\"미달\"");
+		assertThat(messages.get(3).content())
+				.startsWith("[현재 장면 1/1 · 진정시키기 | 이번 판정 기준: ")
+				.endsWith("]\n직원: 영수증 있으세요?");
 	}
 
 	@Test
@@ -424,13 +437,13 @@ class TrainingSessionApiTest {
 		MockHttpSession user = signup("trainee01");
 		long sessionId = sessionId(startSession(user, 1, 1));
 		stubActing(
-				"{\"대사\": \"한 번만 더 그러면 죽여버린다\", \"진정함\": false}", OK_REPLY);
+				"{\"판정\": \"미달\", \"판정근거\": \"공감 표현이 부족했어요.\", \"대사\": \"한 번만 더 그러면 죽여버린다\"}", OK_REPLY);
 
 		submitTurn(user, sessionId, AUDIO)
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.complainantLine").value("영수증이 없으면 어떡하라는 거예요?"));
-		verify(voiceClient).synthesize("영수증이 없으면 어떡하라는 거예요?");
-		verify(voiceClient, never()).synthesize(org.mockito.ArgumentMatchers.contains("죽여"));
+		verify(voiceClient).synthesize(org.mockito.ArgumentMatchers.eq("영수증이 없으면 어떡하라는 거예요?"), any());
+		verify(voiceClient, never()).synthesize(org.mockito.ArgumentMatchers.contains("죽여"), any());
 	}
 
 	@Test
@@ -439,14 +452,14 @@ class TrainingSessionApiTest {
 		MockHttpSession user = signup("trainee01");
 		long sessionId = sessionId(startSession(user, 1, 1));
 		stubActing(
-				"{\"대사\": \"죽 여 버 린 다\", \"진정함\": false}",
-				"{\"대사\": \"你好，请给我退款\", \"진정함\": false}");
+				"{\"판정\": \"미달\", \"판정근거\": \"공감 표현이 부족했어요.\", \"대사\": \"죽 여 버 린 다\"}",
+				"{\"판정\": \"미달\", \"판정근거\": \"공감 표현이 부족했어요.\", \"대사\": \"你好，请给我退款\"}");
 
 		submitTurn(user, sessionId, AUDIO)
 				.andExpect(status().isInternalServerError())
 				.andExpect(jsonPath("$.code").value("SESSION_ENDED_BY_SYSTEM_ERROR"));
 
-		verify(voiceClient, never()).synthesize(anyString());
+		verify(voiceClient, never()).synthesize(anyString(), any());
 		assertThat(jdbcTemplate.queryForObject("SELECT status FROM training_session WHERE id = ?", String.class, sessionId))
 				.isEqualTo("SYSTEM_ERROR");
 		assertThat(countTurns(sessionId)).isZero();
@@ -469,12 +482,12 @@ class TrainingSessionApiTest {
 	void roleConfusionRetries() throws Exception {
 		MockHttpSession user = signup("trainee01");
 		long sessionId = sessionId(startSession(user, 1, 1));
-		stubActing("{\"대사\": \"직원: 죄송합니다 손님\", \"진정함\": false}", OK_REPLY);
+		stubActing("{\"판정\": \"미달\", \"판정근거\": \"공감 표현이 부족했어요.\", \"대사\": \"직원: 죄송합니다 손님\"}", OK_REPLY);
 
 		submitTurn(user, sessionId, AUDIO)
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.complainantLine").value("영수증이 없으면 어떡하라는 거예요?"));
-		verify(voiceClient, never()).synthesize(org.mockito.ArgumentMatchers.startsWith("직원"));
+		verify(voiceClient, never()).synthesize(org.mockito.ArgumentMatchers.startsWith("직원"), any());
 	}
 
 	@Test
@@ -497,7 +510,7 @@ class TrainingSessionApiTest {
 	void synthesisFailure() throws Exception {
 		MockHttpSession user = signup("trainee01");
 		long sessionId = sessionId(startSession(user, 1, 1));
-		when(voiceClient.synthesize(anyString()))
+		when(voiceClient.synthesize(anyString(), any()))
 				.thenThrow(new VoiceServiceException(VoiceServiceException.Kind.UNAVAILABLE, "TTS_FAILED"));
 
 		submitTurn(user, sessionId, AUDIO)
@@ -511,7 +524,7 @@ class TrainingSessionApiTest {
 	void complainantLineStored() throws Exception {
 		MockHttpSession user = signup("trainee01");
 		long sessionId = sessionId(startSession(user, 1, 1));
-		stubActing("{\"대사\": \"알겠어요, 고객센터로 접수할게요.\", \"진정함\": true}");
+		stubActing("{\"판정\": \"통과\", \"판정근거\": \"대안을 분명히 제시했어요.\", \"대사\": \"알겠어요, 고객센터로 접수할게요.\"}");
 
 		submitTurn(user, sessionId, AUDIO)
 				.andExpect(status().isCreated())

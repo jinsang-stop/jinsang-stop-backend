@@ -61,8 +61,8 @@ class ExecutorRejectionTest {
 		when(voiceClient.isReady()).thenReturn(true);
 		when(inferenceClient.isReady()).thenReturn(true);
 		when(voiceClient.transcribe(any(), anyString())).thenReturn("죄송합니다 손님");
-		when(voiceClient.synthesize(anyString())).thenReturn("RIFF".getBytes());
-		when(inferenceClient.complete(any())).thenReturn("{\"대사\": \"환불해 줘요\", \"진정함\": false}");
+		when(voiceClient.synthesize(anyString(), any())).thenReturn("RIFF".getBytes());
+		when(inferenceClient.complete(any())).thenReturn("{\"판정\": \"미달\", \"판정근거\": \"공감 표현이 부족했어요.\", \"대사\": \"환불해 줘요\"}");
 		doThrow(new TaskRejectedException("가득 참")).when(turnExecutor).execute(any(Runnable.class));
 	}
 
