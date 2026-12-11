@@ -66,14 +66,24 @@ jinsangstop:
   # 절대선 문서 — 출력 검사의 금칙 목록(ADR-0005)
   safety:
     absolute-lines: ${ABSOLUTE_LINES_DOCUMENT:classpath:safety/absolute-lines.txt}
-  # 성장 기록 편입 — 경계 설정 하한선(1~5). 비워 두면 모든 세션이 "편입 보류"다. 파일럿 데이터로 정한다(ADR-0004)
+  # 성장 기록 편입 — 경계 설정 하한선(1~5). 정하면 경계 설정 평균이 그 아래인 세션은 기록에서 뺀다.
+  # 비워 두면 적용하지 않는다(끝까지 한 훈련은 성공·실패 모두 기록된다). 파일럿 데이터로 정한다(ADR-0004)
   growth:
     boundary-threshold: ${GROWTH_BOUNDARY_THRESHOLD:}
   training:
     # 마지막 활동 뒤로 이 시간 동안 아무것도 없으면 방치된 세션으로 보고 다음 시작 요청 때 정리한다
     idle-timeout: ${TRAINING_IDLE_TIMEOUT:10m}
+    # 훈련 길이 — 0이면 카드 그대로. 시연처럼 짧게 보여 줄 때 줄인다(장면은 마지막 장면을 늘 남긴다)
+    max-scenes: ${TRAINING_MAX_SCENES:0}
+    max-turns: ${TRAINING_MAX_TURNS:0}
     # 발화 턴 오디오 최대 크기 — 음성 서비스 기본 상한(25MB)과 맞춘다
     max-audio-bytes: ${TRAINING_MAX_AUDIO_BYTES:26214400}
+  # 시연용 학습 기록 — 켜면 시작할 때 시연 계정과 지난 2주치 연습 기록을 넣는다(계정이 이미 있으면 건너뛴다)
+  demo:
+    seed-enabled: ${DEMO_SEED_ENABLED:false}
+    login-id: ${DEMO_LOGIN_ID:demo}
+    password: ${DEMO_PASSWORD:demo-pass-1234}
+    display-name: ${DEMO_DISPLAY_NAME:시연용}
 
 springdoc:
   swagger-ui:

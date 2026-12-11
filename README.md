@@ -60,6 +60,10 @@ MySQL 없이 H2로 돈다.
 | `VOICE_SERVICE_URL` | `음성 서비스` 주소 | `http://127.0.0.1:8000` |
 | `VOICE_CONNECT_TIMEOUT` / `VOICE_HEALTH_TIMEOUT` / `VOICE_TRANSCRIBE_TIMEOUT` | 연결 · 헬스 · 전사 시간 제한 | `2s` / `3s` / `60s` |
 | `TRAINING_IDLE_TIMEOUT` | 방치된 세션으로 보는 시간 | `10m` |
+| `TRAINING_MAX_SCENES` | 장면 수 상한. 앞 장면부터 남기고 마지막 장면은 늘 남긴다(시연용). 0이면 카드 그대로 | `0` |
+| `TRAINING_MAX_TURNS` | 하드 턴 상한을 이 값으로 줄인다(카드 값보다 작을 때만). 0이면 카드 그대로 | `0` |
+| `DEMO_SEED_ENABLED` | 켜면 시작할 때 시연 계정과 지난 2주치 연습 기록(성공·실패)을 넣는다. 계정이 있으면 건너뛴다 | `false` |
+| `DEMO_LOGIN_ID` · `DEMO_PASSWORD` | 시연 계정 | `demo` · `demo-pass-1234` |
 | `TRAINING_MAX_AUDIO_BYTES` | 발화 턴 오디오 최대 크기 | `26214400`(25MB) |
 | `INFERENCE_SERVICE_URL` | `추론 서비스` 주소 | `http://127.0.0.1:8081` |
 | `INFERENCE_CONNECT_TIMEOUT` / `INFERENCE_HEALTH_TIMEOUT` / `INFERENCE_COMPLETION_TIMEOUT` | 연결 · 헬스 · 생성 시간 제한 | `2s` / `3s` / `60s` |
@@ -70,7 +74,7 @@ MySQL 없이 H2로 돈다.
 | `SCORING_MODE` | 채점 호출 시점 `PARALLEL` / `SEQUENTIAL` | `SEQUENTIAL` |
 | `SCORING_RESPONSE_WAIT` | 턴 응답에 점수를 싣기 위해 더 기다리는 시간 | `0s` |
 | `SCORING_WARMUP_ENABLED` | 기동 시 루브릭 캐시 예열 | `true` |
-| `GROWTH_BOUNDARY_THRESHOLD` | 성장 기록 편입 경계 설정 하한선(1~5). 비우면 편입 보류 | (비어 있음) |
+| `GROWTH_BOUNDARY_THRESHOLD` | 성장 기록 편입 경계 설정 하한선(1~5). 비우면 적용하지 않는다 | (비어 있음) |
 
 ## API 요약
 
@@ -169,12 +173,14 @@ JINSANGSTOP_RUN_INFERENCE_IT=1 ./gradlew test --tests "*ScoringIntegrationTest"
 ### 리포트 · 성장 기록 편입 판정
 
 - 편입 판정은 `GrowthEligibility` **하나**로 한다. 리포트와 성장 기록 조회가 같은 판정을 쓴다.
-- 편입 조건: `진정 종료` AND 모든 턴 `SCORED` AND 경계 설정 **평균** ≥ 하한선(`GROWTH_BOUNDARY_THRESHOLD`, 1~5).
-- 하한선이 비어 있으면(기본값) 모든 세션이 `BOUNDARY_THRESHOLD_UNSET`(편입 보류)다. 수치는 파일럿 데이터로 정한다 — 코드에 박지 않는다.
-- 미편입 사유는 여러 개가 함께 붙는다: `NOT_CALMED` · `UNSCORED_TURNS` · `BOUNDARY_BELOW_THRESHOLD` · `BOUNDARY_THRESHOLD_UNSET`. 각 사유에 사용자 표시용 문구가 있다.
+- 편입 조건: **끝까지 한 훈련**(`진정 종료` 또는 `턴 상한 도달` = 실패) AND 턴이 하나 이상 AND (하한선을 정했으면) 경계 설정 **평균** ≥ 하한선(`GROWTH_BOUNDARY_THRESHOLD`, 1~5).
+- 실패한 훈련도 기록에 남겨 "몇 번 실패하다가 진정시켰는지"가 보이게 한다. 성장 기록 점의 `calmed: false`가 실패이고, y값 `turns`는 쓴 턴 수다. 중단·오류·방치는 빠진다.
+- 채점되지 않은 턴이 있어도 편입한다 — 축 평균은 채점된 턴만으로 낸다.
+- 하한선이 비어 있으면(기본값) 하한선을 적용하지 않는다. 수치는 파일럿 데이터로 정한다 — 코드에 박지 않는다.
+- 미편입 사유는 여러 개가 함께 붙는다: `NOT_COMPLETED` · `NO_TURNS` · `BOUNDARY_BELOW_THRESHOLD`. 각 사유에 사용자 표시용 문구가 있다.
 - 리포트에는 축별 평균(보조 지표)만 있고 합산 점수는 없다. 진정 조건·양보 불가선도 없다.
 - 리포트·판정은 저장하지 않고 조회할 때마다 계산한다. 하한선을 정하면 지난 세션에도 바로 반영된다.
-- 성장 기록은 사용자·카드·`강도`가 같고 편입된 세션만 종료 시각 순으로 준다. 강도는 필수 파라미터다 — 다른 강도를 한 시계열에 섞지 않는다. 하한선이 미정이면 `boundaryThresholdConfigured: false`와 빈 배열.
+- 성장 기록은 사용자·카드·`강도`가 같고 편입된 세션만 종료 시각 순으로 준다. 강도는 필수 파라미터다 — 다른 강도를 한 시계열에 섞지 않는다. 하한선이 미정이면 `boundaryThresholdConfigured: false`이고 하한선 없이 판정한다.
 - `RepresentativeJourneyTest`가 대표 여정(로그인 → 카드 → 강도 1 → 3턴 → 진정 종료 → 리포트 → 재도전 → 성장 기록 점 두 개)을 API로 끝까지 돈다. 음성·추론 서비스는 저장 응답으로 대체한다.
 
 ### 오류 응답 형식
