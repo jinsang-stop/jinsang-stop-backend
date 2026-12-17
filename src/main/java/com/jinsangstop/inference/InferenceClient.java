@@ -53,6 +53,19 @@ public interface InferenceClient {
 	 * @param schema     JSON 스키마. null이면 자유 형식
 	 */
 	record ChatRequest(List<Message> messages, int slot, double temperature, long seed, int maxTokens,
-			String schemaName, Map<String, Object> schema) {
+			String schemaName, Map<String, Object> schema, Sampling sampling) {
+
+		/** 샘플링 세부 값 없이 — 추론 서비스 기본값을 쓴다(채점 등) */
+		public ChatRequest(List<Message> messages, int slot, double temperature, long seed, int maxTokens,
+				String schemaName, Map<String, Object> schema) {
+			this(messages, slot, temperature, seed, maxTokens, schemaName, schema, null);
+		}
+	}
+
+	/**
+	 * temperature 말고 나머지 샘플링 값 — llama-server 요청 본문의 top_p · top_k · min_p · presence_penalty.
+	 * 비우면 서버 기본값을 쓴다.
+	 */
+	record Sampling(double topP, int topK, double minP, double presencePenalty) {
 	}
 }

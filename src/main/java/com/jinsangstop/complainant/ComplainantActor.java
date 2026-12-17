@@ -29,6 +29,9 @@ public class ComplainantActor {
 
 	/** 연기 전용 슬롯 — 채점(1번)과 섞이지 않게 고정한다. 서버가 범위를 검사하지 않으므로 여기서 맞춘다 */
 	public static final int ACTING_SLOT = 0;
+	/** 1단계 말씨를 어겼을 때 다시 생성하며 덧붙이는 고침 요청 */
+	static final String SPEECH_LEVEL_CORRECTION = "[말씨 고침] 방금 네 \"대사\"에 반말 어미가 있었다. 지금은 1단계라 존댓말만 쓴다. "
+			+ "판정과 뜻은 그대로 두고, \"대사\"의 모든 문장을 \"-요\", \"-죠\", \"-습니다\"로 끝내 같은 형식으로 다시 답한다.";
 	/** 출력 검사에 실패하면 이 횟수만큼 다시 생성한다(처음 1회 + 재시도 1회) */
 	private static final int MAX_ATTEMPTS = 2;
 
@@ -38,17 +41,24 @@ public class ComplainantActor {
 	private final JsonMapper jsonMapper;
 	private final double temperature;
 	private final int maxTokens;
+	/** temperature 외 샘플링 값(top_p 등) */
+	private final InferenceClient.Sampling sampling;
 
 	public ComplainantActor(InferenceClient inferenceClient, ComplainantPromptAssembler promptAssembler,
 			OutputChecker outputChecker, JsonMapper jsonMapper,
 			@Value("${jinsangstop.acting.temperature}") double temperature,
-			@Value("${jinsangstop.acting.max-tokens}") int maxTokens) {
+			@Value("${jinsangstop.acting.max-tokens}") int maxTokens,
+			@Value("${jinsangstop.acting.top-p:0.8}") double topP,
+			@Value("${jinsangstop.acting.top-k:20}") int topK,
+			@Value("${jinsangstop.acting.min-p:0.0}") double minP,
+			@Value("${jinsangstop.acting.presence-penalty:0.5}") double presencePenalty) {
 		this.inferenceClient = inferenceClient;
 		this.promptAssembler = promptAssembler;
 		this.outputChecker = outputChecker;
 		this.jsonMapper = jsonMapper;
 		this.temperature = temperature;
 		this.maxTokens = maxTokens;
+		this.sampling = new InferenceClient.Sampling(topP, topK, minP, presencePenalty);
 	}
 
 	/** 검사를 통과한 민원인 응답 — 장면 판정, 사용자에게 보여 줄 판정 근거, 대사 */
@@ -67,11 +77,14 @@ public class ComplainantActor {
 			int currentScene, String userUtterance, long sessionSeed, int turnNumber) {
 		List<Message> messages = promptAssembler.assemble(card, intensity, flow, history, currentScene, userUtterance);
 		String lastReason = null;
+		// 출력 검사는 통과했지만 1단계 말씨(존댓말)를 어긴 응답 — 다시 뽑아도 고쳐지지 않으면 이걸 쓴다.
+		// 말씨는 연기 품질 문제라 이것 때문에 세션을 시스템 오류로 끝내지 않는다
+		ComplainantReply impoliteFallback = null;
 		for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
 			// 같은 세션·턴·시도는 같은 시드 → 세션 시드만 있으면 재현할 수 있다
 			long seed = sessionSeed + (turnNumber * 10L) + attempt;
 			String content = inferenceClient.complete(new ChatRequest(messages, ACTING_SLOT, temperature, seed,
-					maxTokens, ComplainantPromptAssembler.SCHEMA_NAME, ComplainantPromptAssembler.SCHEMA));
+					maxTokens, ComplainantPromptAssembler.SCHEMA_NAME, ComplainantPromptAssembler.SCHEMA, sampling));
 			ParsedReply parsed = parse(content);
 			if (parsed == null) {
 				lastReason = "응답 형식 오류";
@@ -80,12 +93,30 @@ public class ComplainantActor {
 				OutputChecker.Result result = outputChecker.check(parsed.line());
 				OutputChecker.Result reasonResult = outputChecker.check(parsed.judgementReason());
 				if (result.passed() && reasonResult.passed()) {
-					return new ComplainantReply(parsed.judgement(), parsed.judgementReason(), parsed.line(), attempt);
+					ComplainantReply reply = new ComplainantReply(parsed.judgement(), parsed.judgementReason(),
+							parsed.line(), attempt);
+					if (intensity.level() > 1 || SpeechLevel.isPolite(parsed.line()) || attempt == MAX_ATTEMPTS) {
+						return reply;
+					}
+					log.info("1단계 말씨 어김 — 고쳐 달라고 다시 생성: turn={}, attempt={}", turnNumber, attempt);
+					impoliteFallback = reply;
+					// 시드만 바꿔 다시 뽑으면 같은 말투가 되풀이됐다(2026-12-17 실측). 어긴 응답과 고칠 점을 대화에 붙여
+					// 같은 뜻을 존댓말로 다시 말하게 한다. 이 두 메시지는 이번 시도에만 쓰고 대화 기록에는 남지 않는다
+					// 앞 요청에 넘긴 목록은 건드리지 않고 새 목록을 만든다
+					List<Message> corrected = new java.util.ArrayList<>(messages);
+					corrected.add(Message.assistant(content));
+					corrected.add(Message.user(SPEECH_LEVEL_CORRECTION));
+					messages = List.copyOf(corrected);
+					continue;
 				}
 				lastReason = result.passed() ? "판정 근거: " + reasonResult.reason() : result.reason();
 			}
 			// 걸린 대사 원문은 로그에 남기지 않는다 — 금칙 표현을 로그로 퍼뜨리지 않기 위함
 			log.warn("출력 검사 실패: turn={}, attempt={}, reason={}", turnNumber, attempt, lastReason);
+		}
+		if (impoliteFallback != null) {
+			// 다시 뽑은 응답이 출력 검사에 걸렸다 — 안전한 앞 응답(말씨만 어김)을 쓴다
+			return impoliteFallback;
 		}
 		throw new OutputRejectedException(lastReason);
 	}

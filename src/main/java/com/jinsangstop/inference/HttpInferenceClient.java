@@ -183,6 +183,13 @@ public class HttpInferenceClient implements InferenceClient {
 		body.put("temperature", request.temperature());
 		body.put("seed", request.seed());
 		body.put("max_tokens", request.maxTokens());
+		if (request.sampling() != null) {
+			// 연기 호출만 세부 샘플링 값을 준다. 채점은 temperature 0이라 의미가 없다
+			body.put("top_p", request.sampling().topP());
+			body.put("top_k", request.sampling().topK());
+			body.put("min_p", request.sampling().minP());
+			body.put("presence_penalty", request.sampling().presencePenalty());
+		}
 		body.put("stream", false);
 		body.put("cache_prompt", true);
 		// 추론 모드를 끈다 — 켜면 대사 한 줄 전에 수백 토큰을 생성해 턴이 끊긴다(ADR-0009)

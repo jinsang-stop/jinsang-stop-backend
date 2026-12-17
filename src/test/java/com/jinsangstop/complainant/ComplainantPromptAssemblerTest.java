@@ -71,4 +71,25 @@ class ComplainantPromptAssemblerTest {
 		// 서식 자리표시자가 남지 않는다
 		assertThat(prompt).doesNotContain("%s").doesNotContain("%d");
 	}
+
+	@Test
+	@DisplayName("1단계는 반말을 금지하고, 2단계부터는 반말을 허용하되 한 대사 안에서 섞지 않게 한다")
+	void speechLevelByIntensity() {
+		String level1 = ComplainantPromptAssembler.speechLevel(Intensity.LEVEL_1);
+		String level2 = ComplainantPromptAssembler.speechLevel(Intensity.LEVEL_2);
+
+		assertThat(level1).contains("존댓말로만").contains("한 문장도 쓰지 않는다");
+		assertThat(level2).contains("반말로 바꿔도 된다").contains("섞지 않고");
+		assertThat(systemPrompt()).contains(level1);
+	}
+
+	@Test
+	@DisplayName("되풀이 금지·나이에 맞는 말투·자연스러운 문장 지시가 들어간다")
+	void naturalnessRules() {
+		String prompt = systemPrompt();
+
+		assertThat(prompt).contains("[되풀이하지 않기]").contains("[너의 나이와 성별에 맞는 말]").contains("[자연스러운 문장]");
+		// 잘못 전사된 낱말을 되묻지 않게 한다
+		assertThat(prompt).contains("\"명수증\"이 있으면 너는 \"영수증\"으로 알아듣고");
+	}
 }
