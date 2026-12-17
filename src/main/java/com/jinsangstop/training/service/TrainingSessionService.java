@@ -231,7 +231,7 @@ public class TrainingSessionService {
 		long startedNanos = System.nanoTime();
 
 		// 1) 전사
-		String transcript = transcribe(audio, contentType).strip();
+		String transcript = transcribe(audio, contentType, card.getTranscriptionHints()).strip();
 		long transcribedNanos = System.nanoTime();
 		// 빈 전사는 턴을 소모하지 않는다 — 턴 번호도, 소요 턴 수 계산용 turn_count도 그대로다.
 		// 대신 민원인이 "안 들린다"고 되묻는다(정해 둔 문구, 저장하지 않음)
@@ -485,9 +485,9 @@ public class TrainingSessionService {
 	}
 
 	/** 음성 서비스 전사 실패를 사용자에게 보일 오류 코드로 바꾼다. */
-	private String transcribe(byte[] audio, String contentType) {
+	private String transcribe(byte[] audio, String contentType, String hotwords) {
 		try {
-			return voiceClient.transcribe(audio, contentType);
+			return voiceClient.transcribe(audio, contentType, hotwords);
 		} catch (VoiceServiceException e) {
 			log.warn("전사 실패: kind={}, message={}", e.getKind(), e.getMessage());
 			throw new BusinessException(switch (e.getKind()) {

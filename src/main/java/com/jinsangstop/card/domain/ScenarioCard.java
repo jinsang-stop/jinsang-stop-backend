@@ -82,12 +82,23 @@ public class ScenarioCard {
 	@Column(name = "voice_intonation", nullable = false)
 	private double voiceIntonation = 0.5;
 
+	/**
+	 * 전사 힌트 낱말 — 이 카드 상황에 자주 나오는 낱말을 공백으로 나열한다(예: "영수증 환불 결제").
+	 * 음성 서비스 전사기가 '환불'을 '한불'로 적는 것 같은 오인식을 줄이는 데 쓴다. 없으면 힌트 없이 전사한다.
+	 */
+	@Column(name = "transcription_hints", length = 200)
+	private String transcriptionHints;
+
 	/** 등록 시각 */
 	@Column(name = "created_at", nullable = false, insertable = false, updatable = false)
 	private LocalDateTime createdAt;
 
 	/** JPA 전용 기본 생성자 */
 	protected ScenarioCard() {
+	}
+
+	public String getTranscriptionHints() {
+		return transcriptionHints;
 	}
 
 	public Long getId() {

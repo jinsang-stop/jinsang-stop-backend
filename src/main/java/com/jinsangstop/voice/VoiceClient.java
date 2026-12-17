@@ -17,9 +17,10 @@ public interface VoiceClient {
 	 *
 	 * @param audio       오디오 바이트
 	 * @param contentType 브라우저가 보낸 오디오 형식(예: audio/webm;codecs=opus)
+	 * @param hotwords    전사 힌트 낱말(공백 구분, 카드마다 사람이 정함). null이거나 비면 힌트 없이 전사한다
 	 * @throws VoiceServiceException 오디오를 읽지 못했거나(다시 말하면 풀림) 서비스 쪽 문제일 때
 	 */
-	String transcribe(byte[] audio, String contentType);
+	String transcribe(byte[] audio, String contentType, String hotwords);
 
 	/**
 	 * 출력 검사를 통과한 민원인 대사를 한국어 음성(WAV)으로 합성한다. 합성 음성은 저장하지 않는다(ADR-0006).

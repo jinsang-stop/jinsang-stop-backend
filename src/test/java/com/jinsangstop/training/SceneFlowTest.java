@@ -72,7 +72,7 @@ class SceneFlowTest {
 		nextJudgement.set("미달");
 		when(voiceClient.isReady()).thenReturn(true);
 		when(inferenceClient.isReady()).thenReturn(true);
-		when(voiceClient.transcribe(any(), anyString())).thenReturn("죄송합니다 손님");
+		when(voiceClient.transcribe(any(), anyString(), any())).thenReturn("죄송합니다 손님");
 		when(voiceClient.synthesize(anyString(), any())).thenReturn("RIFF".getBytes());
 		doAnswer(invocation -> {
 			InferenceClient.ChatRequest request = invocation.getArgument(0);

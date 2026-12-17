@@ -108,7 +108,7 @@ class TrainingSessionApiTest {
 		scoreJson = SCORE_JSON;
 		stubActing(OK_REPLY);
 		when(voiceClient.synthesize(anyString(), any())).thenReturn(SPEECH);
-		when(voiceClient.transcribe(any(), anyString())).thenReturn("죄송합니다 손님");
+		when(voiceClient.transcribe(any(), anyString(), any())).thenReturn("죄송합니다 손님");
 	}
 
 	// ── 세션 시작 ─────────────────────────────────────────
@@ -233,7 +233,7 @@ class TrainingSessionApiTest {
 	void submitTurns() throws Exception {
 		MockHttpSession user = signup("trainee01");
 		long sessionId = sessionId(startSession(user, 1, 1));
-		when(voiceClient.transcribe(any(), anyString())).thenReturn(" 죄송합니다 손님 ", "영수증을 확인해 드릴게요");
+		when(voiceClient.transcribe(any(), anyString(), any())).thenReturn(" 죄송합니다 손님 ", "영수증을 확인해 드릴게요");
 
 		submitTurn(user, sessionId, AUDIO)
 				.andExpect(status().isCreated())
@@ -248,7 +248,7 @@ class TrainingSessionApiTest {
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.turnNumber").value(2));
 
-		verify(voiceClient, org.mockito.Mockito.times(2)).transcribe(eq(AUDIO), eq(WEBM));
+		verify(voiceClient, org.mockito.Mockito.times(2)).transcribe(eq(AUDIO), eq(WEBM), any());
 		assertThat(jdbcTemplate.queryForList(
 				"SELECT user_transcript FROM utterance_turn WHERE session_id = ? ORDER BY turn_number", String.class, sessionId))
 				.containsExactly("죄송합니다 손님", "영수증을 확인해 드릴게요");
@@ -260,7 +260,7 @@ class TrainingSessionApiTest {
 	void emptyTranscriptDoesNotConsumeTurn() throws Exception {
 		MockHttpSession user = signup("trainee01");
 		long sessionId = sessionId(startSession(user, 1, 1));
-		when(voiceClient.transcribe(any(), anyString())).thenReturn("", "   ", "죄송합니다 손님");
+		when(voiceClient.transcribe(any(), anyString(), any())).thenReturn("", "   ", "죄송합니다 손님");
 
 		submitTurn(user, sessionId, AUDIO)
 				.andExpect(status().isCreated())
@@ -296,7 +296,7 @@ class TrainingSessionApiTest {
 		submitTurn(user, sessionId, new byte[0])
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("EMPTY_TRANSCRIPT"));
-		verify(voiceClient, never()).transcribe(any(), anyString());
+		verify(voiceClient, never()).transcribe(any(), anyString(), any());
 	}
 
 	@Test
@@ -304,7 +304,7 @@ class TrainingSessionApiTest {
 	void audioUnreadable() throws Exception {
 		MockHttpSession user = signup("trainee01");
 		long sessionId = sessionId(startSession(user, 1, 1));
-		when(voiceClient.transcribe(any(), anyString()))
+		when(voiceClient.transcribe(any(), anyString(), any()))
 				.thenThrow(new VoiceServiceException(VoiceServiceException.Kind.AUDIO_UNREADABLE, "decode"));
 
 		submitTurn(user, sessionId, AUDIO)
@@ -318,7 +318,7 @@ class TrainingSessionApiTest {
 	void voiceUnavailableDuringTurn() throws Exception {
 		MockHttpSession user = signup("trainee01");
 		long sessionId = sessionId(startSession(user, 1, 1));
-		when(voiceClient.transcribe(any(), anyString()))
+		when(voiceClient.transcribe(any(), anyString(), any()))
 				.thenThrow(new VoiceServiceException(VoiceServiceException.Kind.UNAVAILABLE, "503"));
 
 		submitTurn(user, sessionId, AUDIO)
@@ -336,7 +336,7 @@ class TrainingSessionApiTest {
 		submitTurn(user, sessionId, new byte[1025])
 				.andExpect(status().isContentTooLarge())
 				.andExpect(jsonPath("$.code").value("AUDIO_TOO_LARGE"));
-		verify(voiceClient, never()).transcribe(any(), anyString());
+		verify(voiceClient, never()).transcribe(any(), anyString(), any());
 	}
 
 	@Test
@@ -359,7 +359,7 @@ class TrainingSessionApiTest {
 		submitTurn(signup("trainee02"), sessionId, AUDIO)
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.code").value("TRAINING_SESSION_NOT_FOUND"));
-		verify(voiceClient, never()).transcribe(any(), anyString());
+		verify(voiceClient, never()).transcribe(any(), anyString(), any());
 	}
 
 	@Test
@@ -401,7 +401,7 @@ class TrainingSessionApiTest {
 	void actingRequestShape() throws Exception {
 		MockHttpSession user = signup("trainee01");
 		long sessionId = sessionId(startSession(user, 1, 2));
-		when(voiceClient.transcribe(any(), anyString())).thenReturn("어서 오세요", "영수증 있으세요?");
+		when(voiceClient.transcribe(any(), anyString(), any())).thenReturn("어서 오세요", "영수증 있으세요?");
 
 		submitTurn(user, sessionId, AUDIO).andExpect(status().isCreated());
 		submitTurn(user, sessionId, AUDIO).andExpect(status().isCreated());
@@ -567,7 +567,7 @@ class TrainingSessionApiTest {
 	void scoringRequestShape() throws Exception {
 		MockHttpSession user = signup("trainee01");
 		long sessionId = sessionId(startSession(user, 1, 1));
-		when(voiceClient.transcribe(any(), anyString())).thenReturn("어서 오세요", "영수증 있으세요?");
+		when(voiceClient.transcribe(any(), anyString(), any())).thenReturn("어서 오세요", "영수증 있으세요?");
 
 		submitTurn(user, sessionId, AUDIO).andExpect(status().isCreated());
 		submitTurn(user, sessionId, AUDIO).andExpect(status().isCreated());

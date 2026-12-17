@@ -77,7 +77,7 @@ class RepresentativeJourneyTest {
 		when(voiceClient.isReady()).thenReturn(true);
 		when(inferenceClient.isReady()).thenReturn(true);
 		when(voiceClient.synthesize(anyString(), any())).thenReturn("RIFF".getBytes());
-		when(voiceClient.transcribe(any(), anyString())).thenAnswer(invocation -> TRANSCRIPTS[turnIndex.get() % 3]);
+		when(voiceClient.transcribe(any(), anyString(), any())).thenAnswer(invocation -> TRANSCRIPTS[turnIndex.get() % 3]);
 		doAnswer(invocation -> {
 			InferenceClient.ChatRequest request = invocation.getArgument(0);
 			if (request.slot() == AttitudeScorer.SCORING_SLOT) {
