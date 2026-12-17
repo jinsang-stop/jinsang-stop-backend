@@ -75,10 +75,18 @@ public class HttpVoiceClient implements VoiceClient {
 
 	/** POST /transcribe — 본문에 오디오 바이트를 그대로 싣는다. */
 	@Override
-	public String transcribe(byte[] audio, String contentType) {
+	public String transcribe(byte[] audio, String contentType, String hotwords) {
 		try {
 			TranscribeResponse response = transcribeClient.post()
-					.uri("/transcribe")
+					// 오디오가 본문을 차지하므로 힌트는 쿼리로 보낸다. 한글은 UriBuilder가 인코딩한다
+					.uri(builder -> {
+						builder.path("/transcribe");
+						if (hotwords != null && !hotwords.isBlank()) {
+							builder.queryParam("hotwords", "{hotwords}");
+							return builder.build(hotwords.strip());
+						}
+						return builder.build();
+					})
 					.contentType(MediaType.parseMediaType(contentType))
 					.body(audio)
 					.retrieve()

@@ -66,7 +66,7 @@ class AudioNotPersistedTest {
 	void setUp() {
 		TestDataCleaner.clearUserData(jdbcTemplate);
 		when(voiceClient.isReady()).thenReturn(true);
-		when(voiceClient.transcribe(any(), anyString())).thenReturn("죄송합니다 손님");
+		when(voiceClient.transcribe(any(), anyString(), any())).thenReturn("죄송합니다 손님");
 		when(voiceClient.synthesize(anyString(), any())).thenReturn(new byte[512 * 1024]);
 		when(inferenceClient.isReady()).thenReturn(true);
 		when(inferenceClient.complete(any())).thenReturn("{\"판정\": \"미달\", \"판정근거\": \"공감 표현이 부족했어요.\", \"대사\": \"영수증부터 보여 드릴게요.\"}");

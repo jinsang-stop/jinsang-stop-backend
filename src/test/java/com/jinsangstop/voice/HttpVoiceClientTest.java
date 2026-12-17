@@ -34,6 +34,7 @@ class HttpVoiceClientTest {
 	/** 가짜 서버가 받은 요청 */
 	private final AtomicReference<byte[]> receivedBody = new AtomicReference<>();
 	private final AtomicReference<String> receivedContentType = new AtomicReference<>();
+	private final AtomicReference<String> receivedQuery = new AtomicReference<>();
 
 	@BeforeEach
 	void startServer() throws IOException {
@@ -41,6 +42,7 @@ class HttpVoiceClientTest {
 		server.createContext("/health", exchange -> respond(exchange, healthStatus, "{\"status\":\"ok\"}"));
 		server.createContext("/transcribe", exchange -> {
 			receivedContentType.set(exchange.getRequestHeaders().getFirst("Content-Type"));
+			receivedQuery.set(exchange.getRequestURI().getQuery());
 			receivedBody.set(exchange.getRequestBody().readAllBytes());
 			respond(exchange, transcribeStatus, transcribeBody);
 		});
@@ -69,7 +71,7 @@ class HttpVoiceClientTest {
 		HttpVoiceClient downClient = clientFor("http://127.0.0.1:" + unusedPort());
 
 		assertThat(downClient.isReady()).isFalse();
-		assertThatThrownBy(() -> downClient.transcribe(new byte[]{1}, "audio/webm"))
+		assertThatThrownBy(() -> downClient.transcribe(new byte[]{1}, "audio/webm", null))
 				.isInstanceOfSatisfying(VoiceServiceException.class,
 						e -> assertThat(e.getKind()).isEqualTo(VoiceServiceException.Kind.UNAVAILABLE));
 	}
@@ -81,11 +83,27 @@ class HttpVoiceClientTest {
 		transcribeBody = "{\"text\":\"죄송합니다 손님\",\"audio_seconds\":1.2,\"processing_seconds\":0.8}";
 		byte[] audio = {10, 20, 30, 40};
 
-		String text = client.transcribe(audio, "audio/webm;codecs=opus");
+		String text = client.transcribe(audio, "audio/webm;codecs=opus", null);
 
 		assertThat(text).isEqualTo("죄송합니다 손님");
 		assertThat(receivedBody.get()).isEqualTo(audio);
 		assertThat(receivedContentType.get()).startsWith("audio/webm");
+	}
+
+	@Test
+	@DisplayName("전사 힌트 낱말은 쿼리 hotwords로 보내고, 없으면 쿼리를 붙이지 않는다")
+	void transcribeSendsHotwords() {
+		transcribeStatus = 200;
+		transcribeBody = "{\"text\":\"영수증\",\"audio_seconds\":1.0,\"processing_seconds\":0.5}";
+
+		client.transcribe(new byte[]{1}, "audio/webm", " 영수증 환불 결제 ");
+		assertThat(receivedQuery.get()).isEqualTo("hotwords=영수증 환불 결제");
+
+		client.transcribe(new byte[]{1}, "audio/webm", null);
+		assertThat(receivedQuery.get()).isNull();
+
+		client.transcribe(new byte[]{1}, "audio/webm", "  ");
+		assertThat(receivedQuery.get()).isNull();
 	}
 
 	@Test
@@ -94,7 +112,7 @@ class HttpVoiceClientTest {
 		transcribeStatus = 200;
 		transcribeBody = "{\"text\":\"\",\"audio_seconds\":1.0,\"processing_seconds\":0.5}";
 
-		assertThat(client.transcribe(new byte[]{1}, "audio/webm")).isEmpty();
+		assertThat(client.transcribe(new byte[]{1}, "audio/webm", null)).isEmpty();
 	}
 
 	@Test
@@ -125,7 +143,7 @@ class HttpVoiceClientTest {
 	}
 
 	private void assertKind(VoiceServiceException.Kind kind) {
-		assertThatThrownBy(() -> client.transcribe(new byte[]{1}, "audio/webm"))
+		assertThatThrownBy(() -> client.transcribe(new byte[]{1}, "audio/webm", null))
 				.isInstanceOfSatisfying(VoiceServiceException.class, e -> assertThat(e.getKind()).isEqualTo(kind));
 	}
 

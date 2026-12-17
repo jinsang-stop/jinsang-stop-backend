@@ -57,7 +57,7 @@ class DoubleSubmitTest {
 		when(voiceClient.synthesize(anyString(), any())).thenReturn("RIFF".getBytes());
 		CountDownLatch firstStarted = new CountDownLatch(1);
 		CountDownLatch release = new CountDownLatch(1);
-		when(voiceClient.transcribe(any(), anyString())).thenAnswer(invocation -> {
+		when(voiceClient.transcribe(any(), anyString(), any())).thenAnswer(invocation -> {
 			firstStarted.countDown();
 			release.await(10, TimeUnit.SECONDS);
 			return "죄송합니다 손님";

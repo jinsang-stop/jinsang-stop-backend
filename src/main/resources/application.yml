@@ -48,7 +48,14 @@ jinsangstop:
     completion-timeout: ${INFERENCE_COMPLETION_TIMEOUT:60s}
   # 민원인 연기 호출 — temperature는 0보다 크게, 시드는 세션마다 기록(ADR-0009)
   acting:
-    temperature: ${ACTING_TEMPERATURE:0.8}
+    # Qwen3 비추론 모드 권장값(temperature 0.7 · top_p 0.8 · top_k 20 · min_p 0, Qwen3 quickstart 문서).
+    # top_p·top_k를 좁혀야 뜻이 어긋난 낱말("차라리", "제정신이냐")이 덜 뽑힌다(backend#24).
+    temperature: ${ACTING_TEMPERATURE:0.7}
+    top-p: ${ACTING_TOP_P:0.8}
+    top-k: ${ACTING_TOP_K:20}
+    min-p: ${ACTING_MIN_P:0.0}
+    # 같은 표현 되풀이를 줄인다. 한국어는 "요"·"다" 같은 어미도 벌점을 받으므로 문서 예시(1.5)보다 낮게 둔다.
+    presence-penalty: ${ACTING_PRESENCE_PENALTY:0.5}
     max-tokens: ${ACTING_MAX_TOKENS:200}
     warmup-enabled: ${ACTING_WARMUP_ENABLED:true}
   # 태도 3축 채점 — 슬롯 1, temperature 0, 고정 시드(ADR-0009)

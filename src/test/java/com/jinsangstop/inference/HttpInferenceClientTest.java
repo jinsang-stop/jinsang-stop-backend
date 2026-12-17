@@ -94,6 +94,26 @@ class HttpInferenceClientTest {
 	}
 
 	@Test
+	@DisplayName("샘플링 세부 값을 주면 top_p·top_k·min_p·presence_penalty가 실리고, 안 주면 싣지 않는다")
+	void samplingFields() {
+		completionStatus = 200;
+		completionBody = "{\"choices\":[{\"message\":{\"content\":\"네\"}}]}";
+
+		client.complete(new ChatRequest(List.of(Message.system("시스템")), 0, 0.7, 7, 10, null, null,
+				new InferenceClient.Sampling(0.8, 20, 0.0, 0.5)));
+		JsonNode body = jsonMapper.readTree(receivedBody.get());
+		assertThat(body.get("top_p").asDouble()).isEqualTo(0.8);
+		assertThat(body.get("top_k").asInt()).isEqualTo(20);
+		assertThat(body.get("min_p").asDouble()).isZero();
+		assertThat(body.get("presence_penalty").asDouble()).isEqualTo(0.5);
+
+		client.complete(new ChatRequest(List.of(Message.system("시스템")), 1, 0.0, 42, 10, null, null));
+		JsonNode scoring = jsonMapper.readTree(receivedBody.get());
+		assertThat(scoring.has("top_p")).isFalse();
+		assertThat(scoring.has("presence_penalty")).isFalse();
+	}
+
+	@Test
 	@DisplayName("스키마가 없으면 response_format을 보내지 않는다(캐시 예열)")
 	void noSchema() {
 		completionStatus = 200;
